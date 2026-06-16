@@ -1,0 +1,196 @@
+package mchorse.bbs_mod.utils.pose;
+
+import mchorse.bbs_mod.data.DataStorageUtils;
+import mchorse.bbs_mod.data.IMapSerializable;
+import mchorse.bbs_mod.data.types.MapType;
+import mchorse.bbs_mod.utils.MathUtils;
+import mchorse.bbs_mod.utils.interps.AutoBezier;
+import mchorse.bbs_mod.utils.interps.IInterp;
+import mchorse.bbs_mod.utils.joml.Matrices;
+import org.joml.Matrix3f;
+import org.joml.Matrix4f;
+import org.joml.Vector3f;
+
+public class Transform implements IMapSerializable
+{
+    private static final Vector3f DEFAULT_SCALE = new Vector3f(1F, 1F, 1F);
+
+    public static final Transform DEFAULT = new Transform();
+
+    public final Vector3f translate = new Vector3f();
+    public final Vector3f scale = new Vector3f(DEFAULT_SCALE);
+    public final Vector3f rotate = new Vector3f();
+    public boolean visible = true;
+
+    public void lerp(Transform transform, float a)
+    {
+        this.translate.lerp(transform.translate, a);
+        this.scale.lerp(transform.scale, a);
+        this.rotate.lerp(transform.rotate, a);
+        this.visible = a < 0.5F ? this.visible : transform.visible;
+    }
+
+    public void lerp(Transform preA, Transform a, Transform b, Transform postB, IInterp interp, float x)
+    {
+        this.lerp(this.translate, preA.translate, a.translate, b.translate, postB.translate, interp, x);
+        this.lerp(this.scale, preA.scale, a.scale, b.scale, postB.scale, interp, x);
+        this.lerp(this.rotate, preA.rotate, a.rotate, b.rotate, postB.rotate, interp, x);
+        this.visible = x >= 1F ? b.visible : a.visible;
+    }
+
+    private void lerp(Vector3f target, Vector3f preA, Vector3f a, Vector3f b, Vector3f postB, IInterp interp, float x)
+    {
+        target.x = (float) interp.interpolate(IInterp.context.set(preA.x, a.x, b.x, postB.x, x));
+        target.y = (float) interp.interpolate(IInterp.context.set(preA.y, a.y, b.y, postB.y, x));
+        target.z = (float) interp.interpolate(IInterp.context.set(preA.z, a.z, b.z, postB.z, x));
+    }
+
+    public void autoLerp(Transform preA, Transform a, Transform b, Transform postB, float pt, float at, float bt, float qt, boolean clamped, float x)
+    {
+        this.autoLerp(this.translate, preA.translate, a.translate, b.translate, postB.translate, pt, at, bt, qt, clamped, x);
+        this.autoLerp(this.scale, preA.scale, a.scale, b.scale, postB.scale, pt, at, bt, qt, clamped, x);
+        this.autoLerp(this.rotate, preA.rotate, a.rotate, b.rotate, postB.rotate, pt, at, bt, qt, clamped, x);
+        this.visible = x >= 1F ? b.visible : a.visible;
+    }
+
+    private void autoLerp(Vector3f target, Vector3f preA, Vector3f a, Vector3f b, Vector3f postB, float pt, float at, float bt, float qt, boolean clamped, float x)
+    {
+        target.x = (float) AutoBezier.get(preA.x, a.x, b.x, postB.x, pt, at, bt, qt, clamped, x);
+        target.y = (float) AutoBezier.get(preA.y, a.y, b.y, postB.y, pt, at, bt, qt, clamped, x);
+        target.z = (float) AutoBezier.get(preA.z, a.z, b.z, postB.z, pt, at, bt, qt, clamped, x);
+    }
+
+    public void add(Transform transform)
+    {
+        this.translate.add(transform.translate);
+        this.scale.mul(transform.scale);
+        this.rotate.add(transform.rotate);
+        this.visible = this.visible && transform.visible;
+    }
+
+    public void identity()
+    {
+        this.translate.set(0, 0, 0);
+        this.scale.set(1, 1, 1);
+        this.rotate.set(0, 0, 0);
+        this.visible = true;
+    }
+
+    public Matrix3f createRotationMatrix()
+    {
+        Matrix3f matrix = new Matrix3f();
+
+        matrix.rotateZ(this.rotate.z);
+        matrix.rotateY(this.rotate.y);
+        matrix.rotateX(this.rotate.x);
+
+        return matrix;
+    }
+
+    public Matrix4f createMatrix()
+    {
+        return this.setupMatrix(Matrices.TEMP_4F.identity());
+    }
+
+    public Matrix4f setupMatrix(Matrix4f matrix)
+    {
+        matrix.translate(this.translate);
+        matrix.rotateZ(this.rotate.z);
+        matrix.rotateY(this.rotate.y);
+        matrix.rotateX(this.rotate.x);
+        matrix.scale(this.scale);
+
+        return matrix;
+    }
+
+    @Override
+    public boolean equals(Object obj)
+    {
+        if (super.equals(obj))
+        {
+            return true;
+        }
+
+        if (obj instanceof Transform)
+        {
+            Transform transform = (Transform) obj;
+
+            return this.translate.equals(transform.translate)
+                && this.scale.equals(transform.scale)
+                && this.rotate.equals(transform.rotate)
+                && this.visible == transform.visible;
+        }
+
+        return false;
+    }
+
+    public Transform copy()
+    {
+        Transform transform = new Transform();
+
+        transform.copy(this);
+
+        return transform;
+    }
+
+    public void copy(Transform transform)
+    {
+        this.translate.set(transform.translate);
+        this.scale.set(transform.scale);
+        this.rotate.set(transform.rotate);
+        this.visible = transform.visible;
+    }
+
+    public boolean isDefault()
+    {
+        return this.equals(DEFAULT);
+    }
+
+    public void toRad()
+    {
+        this.rotate.x = MathUtils.toRad(this.rotate.x);
+        this.rotate.y = MathUtils.toRad(this.rotate.y);
+        this.rotate.z = MathUtils.toRad(this.rotate.z);
+    }
+
+    @Override
+    public void toData(MapType data)
+    {
+        if (!this.isDefault())
+        {
+            data.put("t", DataStorageUtils.vector3fToData(this.translate));
+            data.put("s", DataStorageUtils.vector3fToData(this.scale));
+            data.put("r", DataStorageUtils.vector3fToData(this.rotate));
+
+            if (!this.visible)
+            {
+                data.putBool("v", false);
+            }
+        }
+    }
+
+    @Override
+    public void fromData(MapType data)
+    {
+        this.identity();
+
+        this.translate.set(DataStorageUtils.vector3fFromData(data.getList("t")));
+        this.scale.set(DataStorageUtils.vector3fFromData(data.getList("s"), DEFAULT_SCALE));
+        this.rotate.set(DataStorageUtils.vector3fFromData(data.getList("r")));
+        this.visible = !data.has("v") || data.getBool("v");
+
+        /* Legacy second rotation ("gizmo space" edits) folds into the single rotate. */
+        if (data.has("r2"))
+        {
+            Vector3f r2 = DataStorageUtils.vector3fFromData(data.getList("r2"));
+
+            if (r2.x != 0F || r2.y != 0F || r2.z != 0F)
+            {
+                new Matrix3f()
+                    .rotationZ(this.rotate.z).rotateY(this.rotate.y).rotateX(this.rotate.x)
+                    .rotateZ(r2.z).rotateY(r2.y).rotateX(r2.x)
+                    .getEulerAnglesZYX(this.rotate);
+            }
+        }
+    }
+}

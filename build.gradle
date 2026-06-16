@@ -1,0 +1,153 @@
+plugins {
+	id 'fabric-loom' version '1.15-SNAPSHOT'
+	id 'maven-publish'
+}
+
+version = project.mod_version + "-" + minecraft_version
+group = project.maven_group
+
+/*
+ * This project lives on a Google Drive (G:) mount. Drive's sync layer can put
+ * an individual generated path into a permanently "Access denied" state that
+ * cannot be read, recreated, or deleted locally (observed on
+ * build/resources/client/assets/bbs/assets/models/player/eyes_31_1px/shapes) —
+ * which makes :processClientResources fail and is NOT fixed by cleaning build/,
+ * because Gradle just re-writes the same cursed path and Drive re-poisons it.
+ *
+ * Redirect ALL Gradle build output onto fast, non-synced local disk so Drive
+ * never touches it. The distributable jar then lands in <buildDir>/libs
+ * (e.g. C:/bbs-mod-build/bbs-mod-1.20.1/libs). Override the location with
+ * -PlocalBuildDir=D:/somewhere if C: isn't suitable. Source files stay on G:.
+ */
+def localBuildDir = (project.findProperty('localBuildDir') ?: 'C:/bbs-mod-build/bbs-mod-1.20.1').toString()
+layout.buildDirectory.set(file(localBuildDir))
+
+base {
+	archivesName = project.archives_base_name
+}
+
+repositories {
+	// Add repositories to retrieve artifacts from in here.
+	// You should only use this when depending on other mods because
+	// Loom adds the essential maven repositories to download Minecraft and libraries from automatically.
+	// See https://docs.gradle.org/current/userguide/declaring_repositories.html
+	// for more information about repositories.
+	exclusiveContent {
+		forRepository {
+			maven {
+				name = "Modrinth"
+				url = "https://api.modrinth.com/maven"
+			}
+		}
+		filter {
+			includeGroup "maven.modrinth"
+		}
+	}
+
+	maven {
+		name = "Gegy"
+		url = "https://maven.gegy.dev/"
+	}
+
+	/* Fuzs Mod Resources hosts {@code forgeconfigapiport-fabric}, which is a
+	 * hard dependency of ModernUI-Fabric. ModernUI's configs (incl. the
+	 * runtime font-behaviour toggle the F8 keybind drives) are built on
+	 * Forge's ConfigSpec API; the Fabric port re-implements it. */
+	maven {
+		name = "Fuzs Mod Resources"
+		url = "https://raw.githubusercontent.com/Fuzss/modresources/main/maven/"
+	}
+
+	/* Local jar drop for ModernUI-Fabric. The mod isn't published as a
+	 * regular maven artifact — only as a release jar on GitHub — so we
+	 * vendor it via flatDir. Keep {@code libs/ModernUI-Fabric-*.jar} in
+	 * sync if upgrading; the modImplementation name below pins the file. */
+	flatDir {
+		dirs 'libs'
+	}
+}
+
+loom {
+    splitEnvironmentSourceSets()
+
+	mods {
+		"bbs" {
+			sourceSet sourceSets.main
+		}
+	}
+
+	accessWidenerPath.set(getRootProject().file("src/main/resources/bbs.accesswidener"))
+}
+
+dependencies {
+	// To change the versions see the gradle.properties file
+	minecraft "com.mojang:minecraft:${project.minecraft_version}"
+	mappings "net.fabricmc:yarn:${project.yarn_mappings}:v2"
+	modImplementation "net.fabricmc:fabric-loader:${project.loader_version}"
+
+	// Fabric API. This is technically optional, but you probably want it anyway.
+	modImplementation "net.fabricmc.fabric-api:fabric-api:${project.fabric_version}"
+	
+	// Uncomment the following line to enable the deprecated Fabric API modules. 
+	// These are included in the Fabric API production distribution and allow you to update your mod to the latest modules at a later more convenient time.
+
+	// modImplementation "net.fabricmc.fabric-api:fabric-api-deprecated:${project.fabric_version}"
+	modImplementation "maven.modrinth:sodium:mc1.20.1-0.5.8"
+	modCompileOnly "maven.modrinth:iris:1.7.0+1.20.1"
+
+	modImplementation "org.anarres:jcpp:1.4.14"
+	modImplementation "io.github.douira:glsl-transformer:2.0.0-pre13"
+
+	/* ModernUI-MC is the user-facing smooth-font engine: it replaces vanilla
+	 * MC's TextRenderer globally with an SDF/AA pipeline. The BBS F8 keybind
+	 * flips between ModernUI's behaviour and a vanilla-fallback mode via
+	 * {@code icyllis.modernui.mc.Config.TEXT.mDefaultFontBehavior} +
+	 * {@code .reload()} (see {@code ModernUIFontToggle}). */
+	modImplementation "fuzs.forgeconfigapiport:forgeconfigapiport-fabric:8.0.0"
+	modImplementation name: 'ModernUI-Fabric-1.20.1-3.12.0.1-universal'
+}
+
+processResources {
+	inputs.property "version", project.version
+
+	filesMatching("fabric.mod.json") {
+		expand "version": project.version
+	}
+}
+
+tasks.withType(JavaCompile).configureEach {
+	it.options.release = 17
+}
+
+java {
+	// Loom will automatically attach sourcesJar to a RemapSourcesJar task and to the "build" task
+	// if it is present.
+	// If you remove this line, sources will not be generated.
+	withSourcesJar()
+
+	sourceCompatibility = JavaVersion.VERSION_17
+	targetCompatibility = JavaVersion.VERSION_17
+}
+
+jar {
+	from("LICENSE") {
+		rename { "${it}_${project.base.archivesName.get()}"}
+	}
+}
+
+// configure the maven publication
+publishing {
+	publications {
+		mavenJava(MavenPublication) {
+			from components.java
+		}
+	}
+
+	// See https://docs.gradle.org/current/userguide/publishing_maven.html for information on how to set up publishing.
+	repositories {
+		// Add repositories to publish to here.
+		// Notice: This block does NOT have the same function as the block in the top level.
+		// The repositories here will be used for publishing your artifact, not for
+		// retrieving dependencies.
+	}
+}

@@ -1,0 +1,254 @@
+package mchorse.bbs_mod.actions.types;
+
+import mchorse.bbs_mod.film.Film;
+import mchorse.bbs_mod.film.replays.Replay;
+import mchorse.bbs_mod.forms.entities.IEntity;
+import mchorse.bbs_mod.settings.values.numeric.ValueInt;
+import mchorse.bbs_mod.utils.MathUtils;
+import mchorse.bbs_mod.utils.clips.Clip;
+import mchorse.bbs_mod.utils.keyframes.KeyframeChannel;
+import mchorse.bbs_mod.utils.keyframes.factories.KeyframeFactories;
+
+import java.util.List;
+
+/**
+ * Action clip that smoothly pulls a replay's rotation toward another
+ * replay over the clip's duration. The clip stores a single target
+ * replay index plus four independent 0..1 blend channels — yaw, pitch,
+ * headYaw, bodyYaw — each animated by its own keyframes. A blend value
+ * of {@code 0} means "leave this channel exactly as the underlying replay
+ * had it"; {@code 1} means "snap fully to the look-at angle"; anything
+ * in-between blends along the shortest arc for the yaws.
+ *
+ * <p>Each channel uses the standard keyframe interpolation curves — set
+ * a keyframe to {@code 1} at the tick where the actor should be looking,
+ * a keyframe to {@code 0} at the tick where they should look back, and
+ * cubic/bezier interp does the ease-in/ease-out automatically.
+ *
+ * <p>Channels are added to the clip's child-value group via {@link #add},
+ * so they serialize / deserialize alongside {@link #target} and survive
+ * save/load with no extra plumbing. Frequency is forced to 1 so the
+ * inherited {@link ActionClip#applyClient} firing loop calls us every
+ * tick of the clip's duration (the default 0 would only fire at the
+ * start tick).
+ */
+public class LookActionClip extends ActionClip
+{
+    /** Replay index in {@link Film#replays} to look at. {@code -1}
+     *  disables this clip (no look-at is applied even if blends are
+     *  non-zero). Stored as an int so renames of the target replay
+     *  don't re-bind through stale labels. */
+    public final ValueInt target = new ValueInt("target", -1);
+
+    public final KeyframeChannel<Float> yaw = new KeyframeChannel<>("yaw", KeyframeFactories.FLOAT);
+    public final KeyframeChannel<Float> pitch = new KeyframeChannel<>("pitch", KeyframeFactories.FLOAT);
+    public final KeyframeChannel<Float> headYaw = new KeyframeChannel<>("headYaw", KeyframeFactories.FLOAT);
+    public final KeyframeChannel<Float> bodyYaw = new KeyframeChannel<>("bodyYaw", KeyframeFactories.FLOAT);
+
+    /** Convenience array in the same order they appear in the editor —
+     *  matches the {@link mchorse.bbs_mod.camera.clips.overwrite.KeyframeClip#channels}
+     *  pattern so a generic UI can iterate them without reflection. */
+    public final KeyframeChannel<Float>[] channels;
+
+    @SuppressWarnings("unchecked")
+    public LookActionClip()
+    {
+        super();
+
+        this.channels = new KeyframeChannel[] { this.yaw, this.pitch, this.headYaw, this.bodyYaw };
+
+        this.add(this.target);
+
+        for (KeyframeChannel<Float> channel : this.channels)
+        {
+            this.add(channel);
+        }
+
+        /* Fire every tick during the clip's duration so blend changes
+         * apply continuously. The user can change this but normally
+         * shouldn't. */
+        this.frequency.set(1);
+    }
+
+    @Override
+    public boolean isClient()
+    {
+        return true;
+    }
+
+    @Override
+    protected void applyClientAction(IEntity entity, Film film, Replay replay, int tick)
+    {
+        if (entity == null || film == null)
+        {
+            return;
+        }
+
+        int targetIndex = this.target.get();
+
+        if (targetIndex < 0)
+        {
+            return;
+        }
+
+        /* Tick relative to clip start — keyframes are stored relative to
+         * the clip's local timeline, so the inherited keyframe interp
+         * works the same way it does inside a KeyframeClip. */
+        float localTick = tick - this.tick.get();
+
+        float yawBlend = sample(this.yaw, localTick);
+        float pitchBlend = sample(this.pitch, localTick);
+        float headYawBlend = sample(this.headYaw, localTick);
+        float bodyYawBlend = sample(this.bodyYaw, localTick);
+
+        /* Bail before computing the look-at when every blend is zero —
+         * the result would be a no-op anyway and we save the math. */
+        if (yawBlend <= 0F && pitchBlend <= 0F && headYawBlend <= 0F && bodyYawBlend <= 0F)
+        {
+            return;
+        }
+
+        List<Replay> replays = film.replays.getList();
+
+        if (targetIndex >= replays.size())
+        {
+            return;
+        }
+
+        Replay target = replays.get(targetIndex);
+
+        if (target == replay)
+        {
+            /* Looking at yourself produces a zero direction; bail. */
+            return;
+        }
+
+        /* Eye-to-eye aim so the head doesn't tilt toward the target's
+         * feet at close range. 1.62 = vanilla player eye height; the
+         * actor's own eye height is honoured for the source. */
+        double eyeSelf = entity.getEyeHeight();
+        double eyeTarget = 1.62D;
+
+        /* CURRENT-tick look-at — direction from this actor's current
+         * position toward the target's current position. */
+        double tx = target.keyframes.x.interpolate(tick);
+        double ty = target.keyframes.y.interpolate(tick);
+        double tz = target.keyframes.z.interpolate(tick);
+
+        double ax = entity.getX();
+        double ay = entity.getY();
+        double az = entity.getZ();
+
+        double dx = tx - ax;
+        double dy = (ty + eyeTarget) - (ay + eyeSelf);
+        double dz = tz - az;
+        double horiz = Math.sqrt(dx * dx + dz * dz);
+
+        if (horiz < 1.0E-6D && Math.abs(dy) < 1.0E-6D)
+        {
+            return;
+        }
+
+        float lookYaw = (float) Math.toDegrees(Math.atan2(-dx, dz));
+        float lookPitch = (float) Math.toDegrees(-Math.atan2(dy, Math.max(horiz, 1.0E-6D)));
+
+        /* PREVIOUS-tick look-at — uses the actor's and the target's
+         * previous-tick positions (the same anchors the renderer Lerps
+         * between for sub-frame interpolation) plus the blend value
+         * sampled at the previous local tick. This is what makes the
+         * head-follow feel smooth: setting prev = current would give the
+         * renderer zero to interpolate, producing a one-tick snap every
+         * frame; setting prev to the previous tick's blended angle lets
+         * Lerps.lerp(prev, current, transition) glide through sub-ticks. */
+        float yawBlendPrev = sample(this.yaw, localTick - 1F);
+        float pitchBlendPrev = sample(this.pitch, localTick - 1F);
+        float headYawBlendPrev = sample(this.headYaw, localTick - 1F);
+        float bodyYawBlendPrev = sample(this.bodyYaw, localTick - 1F);
+
+        double prevTx = target.keyframes.x.interpolate(tick - 1);
+        double prevTy = target.keyframes.y.interpolate(tick - 1);
+        double prevTz = target.keyframes.z.interpolate(tick - 1);
+
+        double prevAx = entity.getPrevX();
+        double prevAy = entity.getPrevY();
+        double prevAz = entity.getPrevZ();
+
+        double prevDx = prevTx - prevAx;
+        double prevDy = (prevTy + eyeTarget) - (prevAy + eyeSelf);
+        double prevDz = prevTz - prevAz;
+        double prevHoriz = Math.sqrt(prevDx * prevDx + prevDz * prevDz);
+
+        float lookYawPrev = (float) Math.toDegrees(Math.atan2(-prevDx, prevDz));
+        float lookPitchPrev = (float) Math.toDegrees(-Math.atan2(prevDy, Math.max(prevHoriz, 1.0E-6D)));
+
+        float currYaw = entity.getYaw();
+        float currPitch = entity.getPitch();
+        float currHeadYaw = entity.getHeadYaw();
+        float currBodyYaw = entity.getBodyYaw();
+
+        float prevYaw = entity.getPrevYaw();
+        float prevPitch = entity.getPrevPitch();
+        float prevHeadYaw = entity.getPrevHeadYaw();
+        float prevBodyYaw = entity.getPrevBodyYaw();
+
+        float newYaw = blendAngle(currYaw, lookYaw, yawBlend);
+        float newPitch = currPitch + (lookPitch - currPitch) * MathUtils.clamp(pitchBlend, 0F, 1F);
+        float newHeadYaw = blendAngle(currHeadYaw, lookYaw, headYawBlend);
+        float newBodyYaw = blendAngle(currBodyYaw, lookYaw, bodyYawBlend);
+
+        float newPrevYaw = blendAngle(prevYaw, lookYawPrev, yawBlendPrev);
+        float newPrevPitch = prevPitch + (lookPitchPrev - prevPitch) * MathUtils.clamp(pitchBlendPrev, 0F, 1F);
+        float newPrevHeadYaw = blendAngle(prevHeadYaw, lookYawPrev, headYawBlendPrev);
+        float newPrevBodyYaw = blendAngle(prevBodyYaw, lookYawPrev, bodyYawBlendPrev);
+
+        entity.setYaw(newYaw);
+        entity.setPitch(newPitch);
+        entity.setHeadYaw(newHeadYaw);
+        entity.setBodyYaw(newBodyYaw);
+
+        entity.setPrevYaw(newPrevYaw);
+        entity.setPrevPitch(newPrevPitch);
+        entity.setPrevHeadYaw(newPrevHeadYaw);
+        entity.setPrevBodyYaw(newPrevBodyYaw);
+    }
+
+    /** Read the blend factor at {@code localTick} from a float channel,
+     *  defaulting to {@code 0} when the channel is empty. The keyframes
+     *  themselves carry the interpolation curve (linear / cubic / bezier /
+     *  step / etc.) so ease-in / ease-out is the user's choice per
+     *  keyframe. The result is clamped to [0, 1]. */
+    private static float sample(KeyframeChannel<Float> channel, float localTick)
+    {
+        if (channel.isEmpty())
+        {
+            return 0F;
+        }
+
+        Float v = channel.interpolate(localTick);
+
+        if (v == null)
+        {
+            return 0F;
+        }
+
+        return MathUtils.clamp(v.floatValue(), 0F, 1F);
+    }
+
+    private static float blendAngle(float current, float target, float blend)
+    {
+        float b = MathUtils.clamp(blend, 0F, 1F);
+
+        if (b <= 0F) return current;
+        if (b >= 1F) return target;
+
+        float diff = ((target - current) % 360F + 540F) % 360F - 180F;
+
+        return current + diff * b;
+    }
+
+    @Override
+    protected Clip create()
+    {
+        return new LookActionClip();
+    }
+}

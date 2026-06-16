@@ -1,0 +1,381 @@
+package mchorse.bbs_mod.film;
+
+import com.mojang.blaze3d.systems.RenderSystem;
+import mchorse.bbs_mod.BBSSettings;
+import mchorse.bbs_mod.camera.data.Position;
+import mchorse.bbs_mod.camera.utils.TimeUtils;
+import mchorse.bbs_mod.client.BBSRendering;
+import mchorse.bbs_mod.film.replays.FormProperties;
+import mchorse.bbs_mod.film.replays.Inventory;
+import mchorse.bbs_mod.film.replays.ReplayKeyframes;
+import mchorse.bbs_mod.forms.FormUtils;
+import mchorse.bbs_mod.forms.entities.MCEntity;
+import mchorse.bbs_mod.forms.forms.Form;
+import mchorse.bbs_mod.forms.forms.MobForm;
+import mchorse.bbs_mod.graphics.Draw;
+import mchorse.bbs_mod.film.replays.Replay;
+import mchorse.bbs_mod.mixin.LimbAnimatorAccessor;
+import mchorse.bbs_mod.mixin.client.ClientPlayerInteractionManagerAccessor;
+import mchorse.bbs_mod.morphing.Morph;
+import mchorse.bbs_mod.network.ClientNetwork;
+import mchorse.bbs_mod.utils.CollectionUtils;
+import mchorse.bbs_mod.utils.MathUtils;
+import mchorse.bbs_mod.utils.PlayerUtils;
+import mchorse.bbs_mod.utils.joml.Matrices;
+import mchorse.bbs_mod.utils.joml.Vectors;
+import net.fabricmc.fabric.api.client.rendering.v1.WorldRenderContext;
+import net.minecraft.client.MinecraftClient;
+import net.minecraft.client.network.ClientPlayerEntity;
+import net.minecraft.client.network.ClientPlayerInteractionManager;
+import net.minecraft.util.math.BlockPos;
+import net.minecraft.client.render.BufferBuilder;
+import net.minecraft.client.render.BufferRenderer;
+import net.minecraft.client.render.Camera;
+import net.minecraft.client.render.GameRenderer;
+import net.minecraft.client.render.Tessellator;
+import net.minecraft.client.render.VertexFormat;
+import net.minecraft.client.render.VertexFormats;
+import net.minecraft.client.util.math.MatrixStack;
+import net.minecraft.entity.Entity;
+import net.minecraft.entity.LivingEntity;
+import net.minecraft.nbt.NbtCompound;
+import net.minecraft.registry.Registries;
+import net.minecraft.util.Identifier;
+import org.joml.Matrix4f;
+import org.joml.Vector3d;
+import org.joml.Vector4f;
+
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+public class Recorder extends WorldFilmController
+{
+    private static final String[] MOB_FORM_DYNAMIC_NBT = {"Pos", "Motion", "Rotation", "FallDistance", "Fire", "Air", "OnGround", "Invulnerable", "PortalCooldown", "UUID"};
+
+    public ReplayKeyframes keyframes = new ReplayKeyframes("keyframes");
+    public FormProperties properties = new FormProperties("properties");
+    public Inventory inventory = new Inventory("inventory");
+    public final List<MobRecording> mobRecordings = new ArrayList<>();
+    private final Map<Integer, MobRecording> mobRecordingsByEntityId = new LinkedHashMap<>();
+
+    public float hp;
+    public float hunger;
+    public int xpLevel;
+    public float xpProgress;
+
+    private static Matrix4f perspective = new Matrix4f();
+
+    public Form lastForm;
+    public Vector3d lastPosition;
+    public Vector4f lastRotation;
+
+    public int countdown;
+    public final int initialTick;
+
+    public static class MobRecording
+    {
+        public final int entityId;
+        public final String label;
+        public final MobForm form;
+        public final ReplayKeyframes keyframes = new ReplayKeyframes("keyframes");
+
+        private final MCEntity entity;
+        private boolean finished;
+
+        public MobRecording(LivingEntity entity, MobForm form, String label)
+        {
+            this.entityId = entity.getId();
+            this.entity = new MCEntity(entity);
+            this.form = form;
+            this.label = label;
+        }
+
+        public void record(int tick)
+        {
+            if (this.finished)
+            {
+                return;
+            }
+
+            Entity mcEntity = this.entity.getMcEntity();
+
+            if (!(mcEntity instanceof LivingEntity livingEntity) || mcEntity.isRemoved())
+            {
+                this.finished = true;
+
+                return;
+            }
+
+            this.entity.update();
+            this.keyframes.record(tick, this.entity, null);
+
+            if (livingEntity.deathTime >= 20)
+            {
+                this.finished = true;
+            }
+        }
+    }
+
+    public static void renderCameraPreview(Position position, Camera camera, MatrixStack stack)
+    {
+        if (!BBSSettings.recordingOverlays.get())
+        {
+            return;
+        }
+
+        Vector4f vector = Vectors.TEMP_4F;
+        Matrix4f matrix = Matrices.TEMP_4F;
+        float x = (float) (position.point.x - camera.getPos().x);
+        float y = (float) (position.point.y - camera.getPos().y);
+        float z = (float) (position.point.z - camera.getPos().z);
+        float fov = MathUtils.toRad(position.angle.fov);
+        float aspect = BBSRendering.getVideoWidth() / (float) BBSRendering.getVideoHeight();
+        float thickness = 0.025F;
+
+        perspective.identity().perspective(fov, aspect, 0.001F, 100F).invert();
+
+        matrix.identity()
+            .rotateY(MathUtils.toRad(position.angle.yaw + 180))
+            .rotateX(MathUtils.toRad(-position.angle.pitch));
+
+        BufferBuilder builder = Tessellator.getInstance().getBuffer();
+
+        RenderSystem.setShader(GameRenderer::getPositionColorProgram);
+        builder.begin(VertexFormat.DrawMode.TRIANGLES, VertexFormats.POSITION_COLOR);
+
+        transformFrustum(vector, matrix, 1F, 1F);
+        Draw.fillBoxTo(builder, stack, x, y, z, x + vector.x, y + vector.y, z + vector.z, thickness, 1F, 1F, 1F, 1F);
+
+        transformFrustum(vector, matrix, -1F, 1F);
+        Draw.fillBoxTo(builder, stack, x, y, z, x + vector.x, y + vector.y, z + vector.z, thickness, 1F, 1F, 1F, 1F);
+
+        transformFrustum(vector, matrix, 1F, -1F);
+        Draw.fillBoxTo(builder, stack, x, y, z, x + vector.x, y + vector.y, z + vector.z, thickness, 1F, 1F, 1F, 1F);
+
+        transformFrustum(vector, matrix, -1F, -1F);
+        Draw.fillBoxTo(builder, stack, x, y, z, x + vector.x, y + vector.y, z + vector.z, thickness, 1F, 1F, 1F, 1F);
+
+        transformFrustum(vector, matrix, 0F, 0F);
+        Draw.fillBoxTo(builder, stack, x, y, z, x + vector.x, y + vector.y, z + vector.z, thickness, 0F, 0.5F, 1F, 1F);
+
+        BufferRenderer.drawWithGlobalProgram(builder.end());
+
+        RenderSystem.disableDepthTest();
+    }
+
+    private static void transformFrustum(Vector4f vector, Matrix4f matrix, float x, float y)
+    {
+        vector.set(x, y, 0F, 1F);
+        vector.mul(perspective);
+        vector.w = 1F;
+        vector.normalize().mul(100F);
+        vector.w = 1F;
+        vector.mul(matrix);
+    }
+
+    public Recorder(Film film, Form form, int replayId, int tick)
+    {
+        super(film);
+
+        this.lastForm = FormUtils.copy(form);
+        this.exception = replayId;
+        this.tick = tick;
+        this.countdown = TimeUtils.toTick(BBSSettings.recordingCountdown.get());
+        this.initialTick = tick;
+    }
+
+    public boolean hasNotStarted()
+    {
+        return this.countdown > 0;
+    }
+
+    public void update()
+    {
+        if (this.hasNotStarted())
+        {
+            this.countdown -= 1;
+
+            return;
+        }
+
+        ClientPlayerEntity player = MinecraftClient.getInstance().player;
+
+        if (player == null)
+        {
+            return;
+        }
+
+        if (this.lastPosition == null)
+        {
+            this.lastPosition = new Vector3d(player.getX(), player.getY(), player.getZ());
+            this.lastRotation = new Vector4f(player.getYaw(), player.getPitch(), player.getHeadYaw(), player.getBodyYaw());
+            this.inventory.fromPlayer(player);
+
+            this.hp = player.getHealth();
+            this.hunger = player.getHungerManager().getFoodLevel();
+            this.xpLevel = player.experienceLevel;
+            this.xpProgress = player.experienceProgress;
+
+            /* Snapshot the player's live limb-swing phase as this replay's
+             * phase offset. Without this, every replay starts playback with
+             * LimbAnimator.pos = 0, so two separately-recorded replays look
+             * synced on playback even though they had different cadences
+             * while being recorded. Capturing the offset on the very first
+             * recorded frame freezes "where the user was in their swing
+             * cycle when they hit record" into a value that travels with
+             * the replay (it's a ValueFloat on Replay, persisted to the
+             * film JSON). On playback, BaseFilmController re-applies it. */
+            Replay replay = CollectionUtils.getSafe(this.film.replays.getList(), this.exception);
+
+            if (replay != null && player.limbAnimator instanceof LimbAnimatorAccessor accessor)
+            {
+                replay.limbPhaseOffset.set(accessor.getPos());
+            }
+
+            this.captureNearbyMobs(player);
+        }
+
+        if (this.tick >= 0)
+        {
+            Morph morph = Morph.getMorph(player);
+
+            this.keyframes.record(this.tick, morph.entity, null);
+            this.recordMobs();
+
+            /* Mining-state capture — has to live here rather than in
+             * ReplayKeyframes.record because ClientPlayerInteractionManager
+             * is client-only; the main-only IEntity wrapper can't see it.
+             * We push the live PIM state straight into the keyframe
+             * channels; on playback BaseFilmController spawns the small
+             * "chipping" particles on the recorded block. */
+            ClientPlayerInteractionManager pim = MinecraftClient.getInstance().interactionManager;
+
+            if (pim != null && pim.isBreakingBlock())
+            {
+                BlockPos pos = ((ClientPlayerInteractionManagerAccessor) pim).bbs$getCurrentBreakingPos();
+
+                if (pos != null)
+                {
+                    this.keyframes.mining.insert(this.tick, 1D);
+                    this.keyframes.miningX.insert(this.tick, (double) pos.getX());
+                    this.keyframes.miningY.insert(this.tick, (double) pos.getY());
+                    this.keyframes.miningZ.insert(this.tick, (double) pos.getZ());
+                }
+                else
+                {
+                    this.keyframes.mining.insert(this.tick, 0D);
+                }
+            }
+            else
+            {
+                this.keyframes.mining.insert(this.tick, 0D);
+            }
+        }
+
+        super.update();
+    }
+
+    private void captureNearbyMobs(ClientPlayerEntity player)
+    {
+        float radius = this.film.mobRecordingRadius.get();
+
+        if (radius <= 0 || player.getWorld() == null)
+        {
+            return;
+        }
+
+        double radiusSq = radius * radius;
+
+        for (LivingEntity entity : player.getWorld().getEntitiesByClass(LivingEntity.class, player.getBoundingBox().expand(radius), (entity) -> this.canRecordMob(player, entity, radiusSq)))
+        {
+            if (this.mobRecordingsByEntityId.containsKey(entity.getId()))
+            {
+                continue;
+            }
+
+            MobForm form = this.createMobForm(entity);
+
+            if (form == null)
+            {
+                continue;
+            }
+
+            MobRecording recording = new MobRecording(entity, form, this.getMobLabel(entity, form.mobID.get()));
+
+            this.mobRecordingsByEntityId.put(entity.getId(), recording);
+            this.mobRecordings.add(recording);
+        }
+    }
+
+    private boolean canRecordMob(ClientPlayerEntity player, LivingEntity entity, double radiusSq)
+    {
+        return entity != player
+            && !entity.isRemoved()
+            && entity.isAlive()
+            && !entity.isSpectator()
+            && player.squaredDistanceTo(entity) <= radiusSq;
+    }
+
+    private MobForm createMobForm(LivingEntity entity)
+    {
+        Identifier id = Registries.ENTITY_TYPE.getId(entity.getType());
+
+        if (id == null)
+        {
+            return null;
+        }
+
+        MobForm form = new MobForm();
+        NbtCompound compound = entity.writeNbt(new NbtCompound());
+
+        for (String key : MOB_FORM_DYNAMIC_NBT)
+        {
+            compound.remove(key);
+        }
+
+        form.mobID.set(id.toString());
+        form.mobNBT.set(compound.toString());
+
+        return form;
+    }
+
+    private String getMobLabel(LivingEntity entity, String fallback)
+    {
+        String name = entity.getName().getString();
+
+        return "Mob: " + (name == null || name.isEmpty() ? fallback : name);
+    }
+
+    private void recordMobs()
+    {
+        for (MobRecording recording : this.mobRecordings)
+        {
+            recording.record(this.tick);
+        }
+    }
+
+    public void render(WorldRenderContext context)
+    {
+        super.render(context);
+
+        renderCameraPreview(this.position, context.camera(), context.matrixStack());
+    }
+
+    @Override
+    public void shutdown()
+    {
+        Vector3d pos = this.lastPosition;
+
+        if (pos != null)
+        {
+            Vector4f rot = this.lastRotation;
+
+            PlayerUtils.teleport(pos.x, pos.y, pos.z, rot.z, rot.y);
+            ClientNetwork.sendPlayerForm(this.lastForm);
+        }
+
+        super.shutdown();
+    }
+}
