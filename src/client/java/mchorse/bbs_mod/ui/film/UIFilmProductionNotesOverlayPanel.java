@@ -1,6 +1,7 @@
 package mchorse.bbs_mod.ui.film;
 
 import mchorse.bbs_mod.film.Film;
+import mchorse.bbs_mod.graphics.texture.Texture;
 import mchorse.bbs_mod.l10n.keys.IKey;
 import mchorse.bbs_mod.ui.framework.elements.UIElement;
 import mchorse.bbs_mod.ui.framework.elements.buttons.UIButton;
@@ -8,10 +9,18 @@ import mchorse.bbs_mod.ui.framework.elements.input.text.UITextarea;
 import mchorse.bbs_mod.ui.framework.elements.input.text.utils.TextLine;
 import mchorse.bbs_mod.ui.framework.elements.overlay.UIOverlayPanel;
 import mchorse.bbs_mod.ui.utils.UI;
+import mchorse.bbs_mod.utils.resources.Pixels;
 import mchorse.bbs_mod.utils.colors.Colors;
+import net.minecraft.client.MinecraftClient;
+import org.lwjgl.opengl.GL11;
 
+import java.io.InputStream;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
+import java.util.ArrayList;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -19,8 +28,10 @@ public class UIFilmProductionNotesOverlayPanel extends UIOverlayPanel
 {
     private static final String NOTES_MARKER = "[BBS Production Import";
     private static final Pattern SECTION_PATTERN = Pattern.compile("^==\\s*(.+?)\\s*==$");
+    private static final Pattern IMPORT_IMAGE_PATTERN = Pattern.compile("^\\s*import pack:\\s*(.+?)\\s*$");
 
     public UITextarea<TextLine> notes;
+    public ProductionImagePreview imagePreview;
     public UIElement tabs;
     public UIButton summary;
     public UIButton script;
@@ -48,7 +59,11 @@ public class UIFilmProductionNotesOverlayPanel extends UIOverlayPanel
         this.notes.background().wrap(true).padding(8);
         this.notes.relative(this.content).xy(6, 32).w(1F, -12).h(1F, -38);
 
-        this.content.add(this.tabs, this.notes);
+        this.imagePreview = new ProductionImagePreview();
+        this.imagePreview.relative(this.content).xy(6, 32).w(1F, -12).h(1F, -38);
+        this.imagePreview.setVisible(false);
+
+        this.content.add(this.tabs, this.notes, this.imagePreview);
         this.selectSection(this.sections.containsKey("SCRIPT") ? "SCRIPT" : "SUMMARY");
     }
 
@@ -64,7 +79,17 @@ public class UIFilmProductionNotesOverlayPanel extends UIOverlayPanel
     private void selectSection(String section)
     {
         this.activeSection = this.sections.containsKey(section) ? section : "SUMMARY";
-        this.notes.setText(this.sections.getOrDefault(this.activeSection, this.emptyText(this.activeSection)));
+        String text = this.sections.getOrDefault(this.activeSection, this.emptyText(this.activeSection));
+        boolean previewImages = this.activeSection.equals("IMAGES") && this.imagePreview.setNotes(text);
+
+        this.notes.setVisible(!previewImages);
+        this.imagePreview.setVisible(previewImages);
+
+        if (!previewImages)
+        {
+            this.notes.setText(text);
+        }
+
         this.updateTabColors();
     }
 
@@ -256,4 +281,156 @@ public class UIFilmProductionNotesOverlayPanel extends UIOverlayPanel
 
         return "No BBS Production notes are saved on this film yet.";
     }
+
+    private static class ProductionImagePreview extends UIElement
+    {
+        private final Map<Path, Texture> textures = new LinkedHashMap<>();
+        private List<ImageReference> references = List.of();
+        private String rawText = "";
+
+        public boolean setNotes(String text)
+        {
+            this.rawText = text == null ? "" : text.trim();
+            this.references = this.parseReferences(this.rawText);
+
+            return !this.references.isEmpty();
+        }
+
+        @Override
+        public void render(mchorse.bbs_mod.ui.framework.UIContext context)
+        {
+            this.area.render(context.batcher, Colors.A50);
+
+            int x = this.area.x + 8;
+            int y = this.area.y + 8;
+            int w = Math.max(80, this.area.w - 16);
+            int bottom = this.area.y + this.area.h - 8;
+
+            context.batcher.text("Script/reference images", x, y, Colors.HIGHLIGHT);
+            y += 16;
+
+            for (ImageReference reference : this.references)
+            {
+                Texture texture = this.texture(reference.path);
+
+                context.batcher.text(reference.name, x, y, Colors.WHITE);
+                y += 12;
+
+                if (texture == null || !texture.isValid())
+                {
+                    y += context.batcher.wallText("Missing image file: " + reference.path, x, y, Colors.LIGHTEST_GRAY, w, 12) + 8;
+                }
+                else
+                {
+                    float maxImageW = Math.min(w, 310);
+                    float maxImageH = Math.min(Math.max(120, this.area.h - 88), 260);
+                    float scale = Math.min(maxImageW / Math.max(1, texture.width), maxImageH / Math.max(1, texture.height));
+
+                    scale = Math.max(1F, Math.min(scale, 3F));
+
+                    int imageW = Math.round(texture.width * scale);
+                    int imageH = Math.round(texture.height * scale);
+
+                    context.batcher.box(x - 2, y - 2, x + imageW + 2, y + imageH + 2, Colors.A100);
+                    context.batcher.fullTexturedBox(texture, x, y, imageW, imageH);
+
+                    y += imageH + 8;
+                }
+
+                y += context.batcher.wallText(reference.displayPath, x, y, Colors.LIGHTEST_GRAY, w, 12) + 12;
+
+                if (y > bottom)
+                {
+                    break;
+                }
+            }
+
+            if (this.references.isEmpty())
+            {
+                context.batcher.wallText(this.rawText, x, y, Colors.LIGHTEST_GRAY, w, 12);
+            }
+
+            super.render(context);
+        }
+
+        @Override
+        protected void onRemove(UIElement parent)
+        {
+            super.onRemove(parent);
+
+            for (Texture texture : this.textures.values())
+            {
+                if (texture != null && texture.isValid())
+                {
+                    texture.delete();
+                }
+            }
+
+            this.textures.clear();
+        }
+
+        private List<ImageReference> parseReferences(String text)
+        {
+            List<ImageReference> references = new ArrayList<>();
+            String currentName = "Reference image";
+
+            for (String line : text.split("\\R"))
+            {
+                String trimmed = line.trim();
+
+                if (trimmed.startsWith("- "))
+                {
+                    currentName = trimmed.substring(2).trim();
+                }
+
+                Matcher matcher = IMPORT_IMAGE_PATTERN.matcher(trimmed);
+
+                if (matcher.matches())
+                {
+                    String relativePath = matcher.group(1).trim();
+                    Path path = MinecraftClient.getInstance().runDirectory.toPath()
+                        .resolve("config")
+                        .resolve("bbs-production-studio")
+                        .resolve("imports")
+                        .resolve(relativePath.replace("/", java.io.File.separator))
+                        .normalize();
+
+                    references.add(new ImageReference(currentName, relativePath, path));
+                }
+            }
+
+            return references;
+        }
+
+        private Texture texture(Path path)
+        {
+            if (path == null || !Files.exists(path))
+            {
+                return null;
+            }
+
+            Texture cached = this.textures.get(path);
+
+            if (cached != null)
+            {
+                return cached;
+            }
+
+            try (InputStream stream = Files.newInputStream(path))
+            {
+                Texture texture = Texture.textureFromPixels(Pixels.fromPNGStream(stream), GL11.GL_NEAREST);
+
+                this.textures.put(path, texture);
+
+                return texture;
+            }
+            catch (Exception e)
+            {
+                return null;
+            }
+        }
+    }
+
+    private record ImageReference(String name, String displayPath, Path path)
+    {}
 }
