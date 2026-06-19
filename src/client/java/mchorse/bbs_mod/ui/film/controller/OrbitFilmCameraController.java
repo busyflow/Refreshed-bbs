@@ -371,7 +371,11 @@ public class OrbitFilmCameraController implements ICameraController
 
     public void teleportPivotToReplay()
     {
-        Vector3f replay = this.getReplayPivot(this.getCurrentTransition());
+        float transition = this.getCurrentTransition();
+
+        this.updateAnchor(transition);
+
+        Vector3f replay = this.getReplayPivot(transition);
 
         if (replay != null)
         {

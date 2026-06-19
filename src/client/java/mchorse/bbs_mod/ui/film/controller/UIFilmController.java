@@ -1436,6 +1436,11 @@ public class UIFilmController extends UIElement implements GizmoViewport
 
     public void teleportOrbitPivotToReplay()
     {
+        if (Window.isCtrlPressed() || Window.isShiftPressed() || Window.isAltPressed())
+        {
+            return;
+        }
+
         this.orbit.teleportPivotToReplay();
     }
 
