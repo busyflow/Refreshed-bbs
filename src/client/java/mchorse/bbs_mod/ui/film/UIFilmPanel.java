@@ -139,6 +139,7 @@ public class UIFilmPanel extends UIDataDashboardPanel<Film> implements IFlightSu
     public UIIcon openCameraEditor;
     public UIIcon openReplayEditor;
     public UIIcon openActionEditor;
+    public UIIcon openProductionNotes;
     public UIIcon lockLayoutButton;
     public UIIcon layoutPresetsButton;
 
@@ -422,6 +423,8 @@ public class UIFilmPanel extends UIDataDashboardPanel<Film> implements IFlightSu
         this.openReplayEditor.tooltip(UIKeys.FILM_OPEN_REPLAY_EDITOR, Direction.LEFT);
         this.openActionEditor = new UIIcon(Icons.ACTION, (b) -> this.showPanel(this.actionEditor));
         this.openActionEditor.tooltip(UIKeys.FILM_OPEN_ACTION_EDITOR, Direction.LEFT);
+        this.openProductionNotes = new UIIcon(Icons.FILE, (b) -> this.openProductionNotes());
+        this.openProductionNotes.tooltip(IKey.constant("BBS Production Notes"), Direction.LEFT);
         this.lockLayoutButton = new UIIcon(() -> this.layoutLocked ? Icons.LOCKED : Icons.UNLOCKED, (b) -> this.toggleLayoutLock());
         this.updateLockButtonTooltip();
         this.lockLayoutButton.relative(this.iconBar).x(0).y(1F, -EDIT_PANEL_TOP_OFFSET_PX).w(EDIT_PANEL_TOP_OFFSET_PX).h(EDIT_PANEL_TOP_OFFSET_PX);
@@ -439,7 +442,7 @@ public class UIFilmPanel extends UIDataDashboardPanel<Film> implements IFlightSu
         this.layoutPresetsButton.relative(this.iconBar).x(0).y(1F, -EDIT_PANEL_TOP_OFFSET_PX * 2).w(EDIT_PANEL_TOP_OFFSET_PX).h(EDIT_PANEL_TOP_OFFSET_PX);
 
         /* Setup elements */
-        this.iconBar.add(this.openFilmMenu, this.openCameraEditor.marginTop(9), this.openReplayEditor, this.openActionEditor);
+        this.iconBar.add(this.openFilmMenu, this.openCameraEditor.marginTop(9), this.openReplayEditor, this.openActionEditor, this.openProductionNotes);
         this.add(this.lockLayoutButton);
         this.add(this.layoutPresetsButton);
 
@@ -2687,6 +2690,16 @@ public class UIFilmPanel extends UIDataDashboardPanel<Film> implements IFlightSu
         return UIKeys.FILM_TITLE;
     }
 
+    private void openProductionNotes()
+    {
+        if (this.data == null)
+        {
+            return;
+        }
+
+        UIOverlay.addOverlay(this.getContext(), new UIFilmProductionNotesOverlayPanel(this.data), 360, 0.82F);
+    }
+
     @Override
     public void fillDefaultData(Film data)
     {
@@ -2739,6 +2752,7 @@ public class UIFilmPanel extends UIDataDashboardPanel<Film> implements IFlightSu
         this.openCameraEditor.setEnabled(data != null);
         this.openReplayEditor.setEnabled(data != null);
         this.openActionEditor.setEnabled(data != null);
+        this.openProductionNotes.setEnabled(data != null);
         this.duplicateFilm.setEnabled(data != null);
         this.advancedCopyFilm.setEnabled(data != null);
 
