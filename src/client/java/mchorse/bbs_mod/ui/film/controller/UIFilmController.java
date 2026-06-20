@@ -1463,19 +1463,7 @@ public class UIFilmController extends UIElement implements GizmoViewport
             return;
         }
 
-        this.getContext().replaceContextMenu((menu) ->
-        {
-            menu.autoKeys();
-            int mode = this.getPovMode();
-
-            menu.action(this.getOrbitModeIcon(0), UIKeys.FILM_REPLAY_ORBIT_CAMERA, mode == CAMERA_MODE_CAMERA, () -> this.setPov(0));
-            menu.action(this.getOrbitModeIcon(1), UIKeys.FILM_REPLAY_ORBIT_FREE, mode == CAMERA_MODE_FREE, () -> this.setPov(1));
-            menu.action(this.getOrbitModeIcon(2), UIKeys.FILM_REPLAY_ORBIT_ORBIT, mode == CAMERA_MODE_ORBIT, () -> this.setPov(2));
-            menu.action(this.getOrbitModeIcon(3), UIKeys.FILM_REPLAY_ORBIT_FIRST_PERSON, mode == CAMERA_MODE_FIRST_PERSON, () -> this.setPov(3));
-            menu.action(this.getOrbitModeIcon(4), UIKeys.FILM_REPLAY_ORBIT_THIRD_PERSON_BACK, mode == CAMERA_MODE_THIRD_PERSON_BACK, () -> this.setPov(4));
-            menu.action(this.getOrbitModeIcon(5), UIKeys.FILM_REPLAY_ORBIT_THIRD_PERSON_FRONT, mode == CAMERA_MODE_THIRD_PERSON_FRONT, () -> this.setPov(5));
-            menu.action(this.getOrbitModeIcon(6), UIKeys.FILM_REPLAY_ORBIT_HANDS_ON_FIRST_PERSON, mode == CAMERA_MODE_HANDS_ON_FIRST_PERSON, () -> this.setPov(6));
-        });
+        this.getContext().replaceContextMenu(new UICameraModeRadialMenu(this));
     }
 
     public void toggleReplayMenu()
