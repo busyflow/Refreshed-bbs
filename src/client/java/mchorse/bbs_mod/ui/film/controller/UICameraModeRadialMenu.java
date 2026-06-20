@@ -23,11 +23,11 @@ import org.lwjgl.glfw.GLFW;
 public class UICameraModeRadialMenu extends UIContextMenu
 {
     private static final int MODE_COUNT = 7;
-    private static final float INNER_RADIUS = 52F;
-    private static final float OUTER_RADIUS = 168F;
-    private static final float ICON_RADIUS = 103F;
-    private static final float LABEL_RADIUS = 134F;
-    private static final float SLICE_GAP = 0.045F;
+    private static final float INNER_RADIUS = 34F;
+    private static final float OUTER_RADIUS = 128F;
+    private static final float ICON_RADIUS = 76F;
+    private static final float LABEL_RADIUS = 101F;
+    private static final float SLICE_GAP = 0.038F;
     private static final float ANIMATION_SECONDS = 0.3F;
 
     private static final IKey[] LABELS = new IKey[] {
@@ -139,15 +139,15 @@ public class UICameraModeRadialMenu extends UIContextMenu
         Batcher2D batcher = context.batcher;
         int accent = BBSSettings.primaryColor(Colors.A100);
 
-        batcher.radialGradient(this.centerX, this.centerY, OUTER_RADIUS + 62F, Colors.setA(Colors.A100, 0.36F), Colors.setA(Colors.A100, 0F), 64);
-        batcher.radialGradient(this.centerX, this.centerY, OUTER_RADIUS + 16F, Colors.setA(accent, 0.18F), Colors.setA(accent, 0F), 64);
+        batcher.radialGradient(this.centerX, this.centerY, OUTER_RADIUS + 44F, Colors.setA(Colors.A100, 0.34F), Colors.setA(Colors.A100, 0F), 64);
+        batcher.radialGradient(this.centerX, this.centerY, OUTER_RADIUS + 12F, Colors.setA(accent, 0.18F), Colors.setA(accent, 0F), 64);
     }
 
     private void renderPieBase(UIContext context)
     {
         Batcher2D batcher = context.batcher;
 
-        batcher.circle(this.centerX, this.centerY, OUTER_RADIUS + 8F, Colors.setA(Colors.A100, 0.5F));
+        batcher.circle(this.centerX, this.centerY, OUTER_RADIUS + 7F, Colors.setA(Colors.A100, 0.5F));
         batcher.circle(this.centerX, this.centerY, OUTER_RADIUS + 1F, Colors.setA(0xff06080d, 0.78F));
 
         for (int i = 0; i < MODE_COUNT; i++)
@@ -205,12 +205,12 @@ public class UICameraModeRadialMenu extends UIContextMenu
     {
         float dx = (float) Math.cos(angle);
         float dy = (float) Math.sin(angle);
-        float iconSize = 18F + 4F * progress;
+        float iconSize = 27F + 6F * progress;
         float iconX = this.centerX + dx * (ICON_RADIUS + lift) - iconSize / 2F;
-        float iconY = this.centerY + dy * (ICON_RADIUS + lift) - iconSize / 2F - 4F;
+        float iconY = this.centerY + dy * (ICON_RADIUS + lift) - iconSize / 2F - 5F;
         Icon icon = this.controller.getOrbitModeIcon(mode);
         FontRenderer font = context.batcher.getFont();
-        String label = font.limitToWidth(LABELS[mode].get(), 104);
+        String label = font.limitToWidth(LABELS[mode].get(), 92);
         int labelWidth = font.getWidth(label);
         float labelX = this.centerX + dx * (LABEL_RADIUS + lift) - labelWidth / 2F;
         float labelY = this.centerY + dy * (LABEL_RADIUS + lift) + 6F;
@@ -224,13 +224,13 @@ public class UICameraModeRadialMenu extends UIContextMenu
         int accent = BBSSettings.primaryColor(Colors.A100);
         String label = hovered >= 0 ? LABELS[hovered].get() : LABELS[selected].get();
         FontRenderer font = context.batcher.getFont();
-        String shortLabel = font.limitToWidth(label, 88);
+        String shortLabel = font.limitToWidth(label, 74);
         int width = font.getWidth(shortLabel);
 
-        context.batcher.circle(this.centerX, this.centerY, INNER_RADIUS - 5F, Colors.setA(Colors.A100, 0.72F));
-        context.batcher.circle(this.centerX, this.centerY, INNER_RADIUS - 16F, Colors.setA(accent, 0.22F));
+        context.batcher.circle(this.centerX, this.centerY, INNER_RADIUS - 4F, Colors.setA(Colors.A100, 0.72F));
+        context.batcher.circle(this.centerX, this.centerY, INNER_RADIUS - 12F, Colors.setA(accent, 0.22F));
         context.batcher.circle(this.centerX, this.centerY, 4F, Colors.setA(accent, 0.9F));
-        context.batcher.textShadow(shortLabel, this.centerX - width / 2F, this.centerY + 14F, Colors.WHITE);
+        context.batcher.textShadow(shortLabel, this.centerX - width / 2F, this.centerY + 10F, Colors.WHITE);
     }
 
     private void drawFullRing(UIContext context, float inner, float outer, int color)
