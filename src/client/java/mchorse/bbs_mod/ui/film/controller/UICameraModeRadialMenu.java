@@ -27,9 +27,8 @@ public class UICameraModeRadialMenu extends UIContextMenu
     private static final float OUTER_RADIUS = 168F;
     private static final float ICON_RADIUS = 103F;
     private static final float LABEL_RADIUS = 134F;
-    private static final float SLICE_GAP = 0.022F;
+    private static final float SLICE_GAP = 0.045F;
     private static final float ANIMATION_SECONDS = 0.3F;
-    private static final float SEPARATOR_WIDTH = 2.5F;
 
     private static final IKey[] LABELS = new IKey[] {
         UIKeys.FILM_REPLAY_ORBIT_CAMERA,
@@ -116,7 +115,6 @@ public class UICameraModeRadialMenu extends UIContextMenu
             this.renderSlice(context, i, hovered == i, selected == i);
         }
 
-        this.renderSeparators(context);
         this.renderCenter(context, hovered, selected);
     }
 
@@ -130,7 +128,7 @@ public class UICameraModeRadialMenu extends UIContextMenu
 
         for (int i = 0; i < this.animations.length; i++)
         {
-            float target = hovered == i ? 1F : selected == i ? 0.75F : 0F;
+            float target = hovered == i || selected == i ? 1F : 0F;
 
             this.animations[i] += (target - this.animations[i]) * this.easeOut(amount);
         }
@@ -158,7 +156,7 @@ public class UICameraModeRadialMenu extends UIContextMenu
             float end = this.getStartAngle(i + 1) - SLICE_GAP;
             int baseColor = i % 2 == 0 ? 0xff111620 : 0xff0c1018;
 
-            this.drawRingSlice(context, start, end, INNER_RADIUS + 3F, OUTER_RADIUS, 0F, 0F, Colors.setA(baseColor, 0.9F));
+            this.drawRingSlice(context, start, end, INNER_RADIUS + 3F, OUTER_RADIUS - 1F, 0F, 0F, Colors.setA(baseColor, 0.9F));
         }
 
         this.drawFullRing(context, OUTER_RADIUS, OUTER_RADIUS + 2.5F, Colors.setA(Colors.WHITE, 0.16F));
@@ -168,7 +166,7 @@ public class UICameraModeRadialMenu extends UIContextMenu
     private void renderSlice(UIContext context, int mode, boolean hovered, boolean selected)
     {
         float progress = this.easeOut(this.animations[mode]);
-        float lift = 8F * progress;
+        float lift = 4F * progress;
         float start = this.getStartAngle(mode) + SLICE_GAP;
         float end = this.getStartAngle(mode + 1) - SLICE_GAP;
         float middle = (start + end) * 0.5F;
@@ -177,26 +175,27 @@ public class UICameraModeRadialMenu extends UIContextMenu
         float inner = INNER_RADIUS + 2F;
         float outer = OUTER_RADIUS + lift;
         int accent = BBSSettings.primaryColor(Colors.A100);
-        int color = Colors.setA(0xff171d29, 0.38F);
+        int color = Colors.setA(0xff171d29, 0.16F);
         int iconColor = Colors.setA(Colors.WHITE, 0.82F);
 
         if (selected)
         {
-            color = Colors.setA(accent, 0.72F + 0.18F * progress);
+            color = Colors.setA(Colors.mulRGB(accent, 1.5F), 0.92F);
             iconColor = Colors.WHITE;
         }
 
         if (hovered)
         {
-            color = Colors.setA(Colors.mulRGB(accent, 1.24F), 0.92F);
+            color = Colors.setA(Colors.mulRGB(accent, selected ? 1.65F : 1.35F), selected ? 0.98F : 0.72F);
             iconColor = Colors.WHITE;
         }
 
         this.drawRingSlice(context, start, end, inner, outer, dx * lift, dy * lift, color);
 
-        if (hovered || selected)
+        if (selected || hovered)
         {
-            this.drawRingSlice(context, start, end, outer + 1F, outer + 3F, dx * lift, dy * lift, Colors.setA(Colors.WHITE, hovered ? 0.56F : 0.26F));
+            this.drawRingSlice(context, start, end, inner + 8F, outer - 8F, dx * lift, dy * lift, Colors.setA(Colors.WHITE, selected ? 0.16F : 0.1F));
+            this.drawRingSlice(context, start, end, outer + 1F, outer + 4F, dx * lift, dy * lift, Colors.setA(selected ? accent : Colors.WHITE, hovered ? 0.68F : 0.5F));
         }
 
         this.renderSliceLabel(context, mode, middle, lift, progress, iconColor);
@@ -232,17 +231,6 @@ public class UICameraModeRadialMenu extends UIContextMenu
         context.batcher.circle(this.centerX, this.centerY, INNER_RADIUS - 16F, Colors.setA(accent, 0.22F));
         context.batcher.circle(this.centerX, this.centerY, 4F, Colors.setA(accent, 0.9F));
         context.batcher.textShadow(shortLabel, this.centerX - width / 2F, this.centerY + 14F, Colors.WHITE);
-    }
-
-    private void renderSeparators(UIContext context)
-    {
-        for (int i = 0; i < MODE_COUNT; i++)
-        {
-            float angle = this.getStartAngle(i);
-
-            this.drawSeparator(context, angle, INNER_RADIUS + 4F, OUTER_RADIUS + 1F, Colors.setA(Colors.A100, 0.72F));
-            this.drawSeparator(context, angle + 0.004F, INNER_RADIUS + 7F, OUTER_RADIUS - 4F, Colors.setA(Colors.WHITE, 0.08F));
-        }
     }
 
     private void drawFullRing(UIContext context, float inner, float outer, int color)
@@ -287,35 +275,6 @@ public class UICameraModeRadialMenu extends UIContextMenu
         }
 
         BufferRenderer.drawWithGlobalProgram(builder.end());
-        context.batcher.flush();
-    }
-
-    private void drawSeparator(UIContext context, float angle, float inner, float outer, int color)
-    {
-        Matrix4f matrix = context.batcher.getContext().getMatrices().peek().getPositionMatrix();
-        BufferBuilder builder = Tessellator.getInstance().getBuffer();
-        float dx = (float) Math.cos(angle);
-        float dy = (float) Math.sin(angle);
-        float px = -dy * SEPARATOR_WIDTH * 0.5F;
-        float py = dx * SEPARATOR_WIDTH * 0.5F;
-        float ix = this.centerX + dx * inner;
-        float iy = this.centerY + dy * inner;
-        float ox = this.centerX + dx * outer;
-        float oy = this.centerY + dy * outer;
-
-        RenderSystem.enableBlend();
-        RenderSystem.defaultBlendFunc();
-        RenderSystem.setShader(GameRenderer::getPositionColorProgram);
-
-        builder.begin(VertexFormat.DrawMode.TRIANGLES, VertexFormats.POSITION_COLOR);
-        this.vertex(builder, matrix, ix - px, iy - py, color);
-        this.vertex(builder, matrix, ox - px, oy - py, color);
-        this.vertex(builder, matrix, ox + px, oy + py, color);
-        this.vertex(builder, matrix, ix - px, iy - py, color);
-        this.vertex(builder, matrix, ox + px, oy + py, color);
-        this.vertex(builder, matrix, ix + px, iy + py, color);
-        BufferRenderer.drawWithGlobalProgram(builder.end());
-
         context.batcher.flush();
     }
 
