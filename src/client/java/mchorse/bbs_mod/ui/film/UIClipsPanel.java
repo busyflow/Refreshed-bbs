@@ -22,6 +22,8 @@ import java.util.function.Consumer;
 
 public class UIClipsPanel extends UIElement implements IUIClipsDelegate
 {
+    private static final int FALLBACK_PROPERTIES_WIDTH = 220;
+
     public UIClips clips;
     public UIFilmPanel filmPanel;
 
@@ -185,7 +187,7 @@ public class UIClipsPanel extends UIElement implements IUIClipsDelegate
 
             if (this.target == null)
             {
-                this.panel.relative(this).x(1F, -160).w(160).h(1F);
+                this.panel.relative(this).x(1F, -FALLBACK_PROPERTIES_WIDTH).w(FALLBACK_PROPERTIES_WIDTH).h(1F);
             }
             else
             {
@@ -208,7 +210,7 @@ public class UIClipsPanel extends UIElement implements IUIClipsDelegate
             e.printStackTrace();
         }
 
-        this.clips.w(1F, this.target == null ? -160 : 0);
+        this.clips.w(1F, this.target == null ? -FALLBACK_PROPERTIES_WIDTH : 0);
         this.resize();
 
         this.filmPanel.pickClip(clip, this);

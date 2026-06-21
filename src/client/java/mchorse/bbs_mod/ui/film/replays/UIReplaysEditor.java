@@ -531,6 +531,11 @@ public class UIReplaysEditor extends UIElement {
         expandPoseTabsButton.tooltip(UIKeys.FILM_REPLAY_EXPAND_POSE_TABS, Direction.RIGHT);
         this.iconBar.add(expandPoseTabsButton);
 
+        UIIcon actionEditorButton = new UIIcon(Icons.ACTION, b -> this.filmPanel.showPanel(this.filmPanel.actionEditor));
+
+        actionEditorButton.tooltip(UIKeys.FILM_OPEN_ACTION_EDITOR, Direction.RIGHT);
+        this.iconBar.add(actionEditorButton.marginLeft(8));
+
         this.setCategory(ReplayCategory.PLAYER);
 
         this.keys()

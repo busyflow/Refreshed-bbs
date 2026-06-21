@@ -206,7 +206,7 @@ public abstract class UIClip <T extends Clip> extends UIElement
 
         if (horizontal)
         {
-            this.panels.full(this).column(UIConstants.MARGIN).scroll().width(140).padding(UIConstants.SCROLL_PADDING);
+            this.panels.full(this).column(UIConstants.MARGIN).scroll().width(220).padding(UIConstants.SCROLL_PADDING);
         }
         else
         {
