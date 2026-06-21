@@ -670,6 +670,13 @@ public class UIFilmController extends UIElement implements GizmoViewport
             return;
         }
 
+        UIKeyframeEditor keyframeEditor = this.panel.replayEditor.keyframeEditor;
+
+        if (keyframeEditor == null || keyframeEditor.editor == null)
+        {
+            return;
+        }
+
         int tick = this.panel.getCursor();
 
         if (tick == this.livePlaybackRecordingLastTick)
@@ -677,40 +684,54 @@ public class UIFilmController extends UIElement implements GizmoViewport
             return;
         }
 
-        this.livePlaybackRecordingLastTick = tick;
+        List<UIKeyframeSheet> selectedSheets = new ArrayList<>();
+        Keyframe<?> activeKeyframe = keyframeEditor.editor.getKeyframe();
 
-        for (Replay target : this.livePlaybackRecordingOld.keySet())
+        for (UIKeyframeSheet sheet : keyframeEditor.view.getGraph().getSheets())
         {
-            if (target == null)
+            if (sheet.locked || sheet.selection.getSelected().isEmpty())
             {
                 continue;
             }
 
-            for (KeyframeChannel<?> channel : target.properties.properties.values())
+            if (activeKeyframe != null && sheet.channel.getFactory() != activeKeyframe.getFactory())
             {
-                if (PerLimbService.isPoseBoneChannel(channel.getId()) && !channel.isEmpty())
-                {
-                    this.ensureLivePlaybackKeyframe(channel, tick);
-                }
+                continue;
             }
 
-            this.ensureLivePlaybackKeyframe(target.keyframes.firstPersonMainHand, tick);
-            this.ensureLivePlaybackKeyframe(target.keyframes.firstPersonOffHand, tick);
+            selectedSheets.add(sheet);
+        }
+
+        if (selectedSheets.isEmpty())
+        {
+            return;
+        }
+
+        this.livePlaybackRecordingLastTick = tick;
+
+        for (UIKeyframeSheet sheet : selectedSheets)
+        {
+            Keyframe<?> keyframe = this.ensureLivePlaybackKeyframe(sheet.channel, tick);
+
+            if (keyframe != null)
+            {
+                sheet.mirrorInsertToSiblings(tick, keyframe.getValue());
+            }
         }
     }
 
-    private <T> void ensureLivePlaybackKeyframe(KeyframeChannel<T> channel, int tick)
+    private <T> Keyframe<T> ensureLivePlaybackKeyframe(KeyframeChannel<T> channel, int tick)
     {
         if (channel == null || channel.isEmpty())
         {
-            return;
+            return null;
         }
 
         for (Keyframe<T> keyframe : channel.getKeyframes())
         {
             if (keyframe.getTick() == tick)
             {
-                return;
+                return keyframe;
             }
         }
 
@@ -719,8 +740,12 @@ public class UIFilmController extends UIElement implements GizmoViewport
 
         if (value != null)
         {
-            channel.insert(tick, channel.getFactory().copy(value));
+            int index = channel.insert(tick, channel.getFactory().copy(value));
+
+            return channel.get(index);
         }
+
+        return null;
     }
 
     public void startRecording(List<String> groups)
