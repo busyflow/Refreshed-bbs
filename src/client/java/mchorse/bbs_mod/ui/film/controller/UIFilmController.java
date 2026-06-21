@@ -94,7 +94,9 @@ import mchorse.bbs_mod.utils.PlayerUtils;
 import mchorse.bbs_mod.utils.RayTracing;
 import mchorse.bbs_mod.utils.colors.Colors;
 import mchorse.bbs_mod.utils.joml.Matrices;
+import mchorse.bbs_mod.utils.keyframes.Keyframe;
 import mchorse.bbs_mod.utils.keyframes.KeyframeChannel;
+import mchorse.bbs_mod.utils.keyframes.KeyframeSegment;
 import mchorse.bbs_mod.utils.pose.Transform;
 import net.fabricmc.fabric.api.client.rendering.v1.WorldRenderContext;
 import net.minecraft.client.MinecraftClient;
@@ -159,6 +161,7 @@ public class UIFilmController extends UIElement implements GizmoViewport
     private Replay livePlaybackRecordingReplay;
     private Map<Replay, BaseType> livePlaybackRecordingOld = new LinkedHashMap<>();
     private int livePlaybackRecordingUndoMarker = -1;
+    private int livePlaybackRecordingLastTick = Integer.MIN_VALUE;
 
     /* Replay and group picking */
     private int hoveredReplayIndex = -1;
@@ -579,6 +582,7 @@ public class UIFilmController extends UIElement implements GizmoViewport
             this.livePlaybackRecordingReplay = null;
             this.livePlaybackRecordingOld.clear();
             this.livePlaybackRecordingUndoMarker = -1;
+            this.livePlaybackRecordingLastTick = Integer.MIN_VALUE;
 
             return;
         }
@@ -601,22 +605,13 @@ public class UIFilmController extends UIElement implements GizmoViewport
                 continue;
             }
 
-            for (KeyframeChannel<?> channel : target.properties.properties.values())
-            {
-                if (PerLimbService.isPoseBoneChannel(channel.getId()))
-                {
-                    channel.simplify();
-                }
-            }
-
-            target.keyframes.firstPersonMainHand.simplify();
-            target.keyframes.firstPersonOffHand.simplify();
             newData.put(target, target.toData());
         }
 
         this.livePlaybackRecordingReplay = null;
         this.livePlaybackRecordingOld.clear();
         this.livePlaybackRecordingUndoMarker = -1;
+        this.livePlaybackRecordingLastTick = Integer.MIN_VALUE;
 
         for (Map.Entry<Replay, BaseType> entry : oldData.entrySet())
         {
@@ -665,6 +660,66 @@ public class UIFilmController extends UIElement implements GizmoViewport
             {
                 this.livePlaybackRecordingOld.put(target, target.toData());
             }
+        }
+    }
+
+    private void captureLivePlaybackHoldFrame()
+    {
+        if (this.livePlaybackRecordingReplay == null || this.livePlaybackRecordingOld.isEmpty() || !this.panel.getRunner().isRunning())
+        {
+            return;
+        }
+
+        int tick = this.panel.getCursor();
+
+        if (tick == this.livePlaybackRecordingLastTick)
+        {
+            return;
+        }
+
+        this.livePlaybackRecordingLastTick = tick;
+
+        for (Replay target : this.livePlaybackRecordingOld.keySet())
+        {
+            if (target == null)
+            {
+                continue;
+            }
+
+            for (KeyframeChannel<?> channel : target.properties.properties.values())
+            {
+                if (PerLimbService.isPoseBoneChannel(channel.getId()) && !channel.isEmpty())
+                {
+                    this.ensureLivePlaybackKeyframe(channel, tick);
+                }
+            }
+
+            this.ensureLivePlaybackKeyframe(target.keyframes.firstPersonMainHand, tick);
+            this.ensureLivePlaybackKeyframe(target.keyframes.firstPersonOffHand, tick);
+        }
+    }
+
+    private <T> void ensureLivePlaybackKeyframe(KeyframeChannel<T> channel, int tick)
+    {
+        if (channel == null || channel.isEmpty())
+        {
+            return;
+        }
+
+        for (Keyframe<T> keyframe : channel.getKeyframes())
+        {
+            if (keyframe.getTick() == tick)
+            {
+                return;
+            }
+        }
+
+        KeyframeSegment<T> segment = channel.find(tick);
+        T value = segment == null ? channel.interpolate(tick) : segment.createInterpolated();
+
+        if (value != null)
+        {
+            channel.insert(tick, channel.getFactory().copy(value));
         }
     }
 
@@ -1697,6 +1752,8 @@ public class UIFilmController extends UIElement implements GizmoViewport
 
     private void handleRecording(RunnerCameraController runner)
     {
+        this.captureLivePlaybackHoldFrame();
+
         if (this.livePlaybackRecordingReplay != null && !runner.isRunning())
         {
             this.finishLivePlaybackRecordingSession();
