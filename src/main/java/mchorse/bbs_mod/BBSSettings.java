@@ -663,8 +663,8 @@ public class BBSSettings {
 		uiFontSize = builder.getInt("ui_font_size", 100, 50, 200);
 		editorTrackWidth = builder.getInt("track_width", 2, 1, 10);
 		keyframeDefaultShape = builder.getInt("keyframe_default_shape", 0, 0, KeyframeShape.values().length - 1);
-		keyframePointSize = builder.getInt("keyframe_point_size", 3, 1, 12);
-		keyframeTrackLineSize = builder.getInt("keyframe_track_line_size", 4, 1, 16);
+		keyframePointSize = builder.getInt("keyframe_point_size", 50, 50, 100);
+		keyframeTrackLineSize = builder.getInt("keyframe_track_line_size", 50, 50, 100);
 
 		/* Compatibility-only values for Stolen-Art features that still reference
 		 * old customization fields. They are hidden and no longer drive the menu theme. */

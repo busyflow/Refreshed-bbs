@@ -79,16 +79,23 @@ public class UIKeyframeDopeSheet implements IUIKeyframeGraph
 
     public static int getKeyframePointOffset(boolean removing)
     {
-        int size = BBSSettings.keyframePointSize == null ? 3 : BBSSettings.keyframePointSize.get();
+        int size = BBSSettings.keyframePointSize == null ? 3 : scaleToPixels(BBSSettings.keyframePointSize.get(), 3, 6);
 
         return removing ? size + 1 : size;
     }
 
     public static int getKeyframeInnerOffset()
     {
-        int size = BBSSettings.keyframePointSize == null ? 3 : BBSSettings.keyframePointSize.get();
+        int size = BBSSettings.keyframePointSize == null ? 3 : scaleToPixels(BBSSettings.keyframePointSize.get(), 3, 6);
 
         return Math.max(1, size - 1);
+    }
+
+    private static int scaleToPixels(int scale, int min, int max)
+    {
+        float factor = MathUtils.clamp((scale - 50) / 50F, 0F, 1F);
+
+        return Math.round(min + (max - min) * factor);
     }
 
     public UIKeyframeDopeSheet(UIKeyframes keyframes)
@@ -1207,7 +1214,7 @@ public class UIKeyframeDopeSheet implements IUIKeyframeGraph
 
             if (previous.getFactory().compare(previous.getValue(), frame.getValue()))
             {
-                int w = BBSSettings.keyframeTrackLineSize == null ? trackWidth + 2 : BBSSettings.keyframeTrackLineSize.get();
+                int w = BBSSettings.keyframeTrackLineSize == null ? trackWidth + 2 : scaleToPixels(BBSSettings.keyframeTrackLineSize.get(), trackWidth + 2, (trackWidth + 2) * 2);
 
                 context.batcher.fillRect(builder, matrix, xx, my - w / 2, this.keyframes.toGraphX(frame.getTick()) - xx, w, c, c, c, c);
             }

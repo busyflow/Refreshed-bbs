@@ -197,11 +197,13 @@ public class UIFilmPanel extends UIDataDashboardPanel<Film> implements IFlightSu
     /** Top offset (px) for parameters panels when layout is unlocked (space for drag icon). Used for lock button size too. */
     public static final int EDIT_PANEL_TOP_OFFSET_PX = 20;
     private static final int FILM_TOP_BAR_BUTTON_SIZE = UIDataTabs.TABS_HEIGHT_PX;
-    private static final int FILM_TOP_BAR_ACTIONS_WIDTH = FILM_TOP_BAR_BUTTON_SIZE * 8;
+    private static final int FILM_TOP_BAR_SEPARATOR_WIDTH = 8;
+    private static final int FILM_TOP_BAR_ACTIONS_WIDTH = FILM_TOP_BAR_BUTTON_SIZE * 5 + FILM_TOP_BAR_SEPARATOR_WIDTH;
     private final List<UIDockStackTabs> dockStackTabs = new ArrayList<>();
     private final Map<String, DockStackInfo> dockStackByPanelId = new HashMap<>();
     private UIElement selectedMainEditorPanel;
     private UIElement topBarActions;
+    private UIElement topBarSeparator;
 
     private String draggingPanelId;
     private String dropTargetPanelId;
@@ -416,7 +418,7 @@ public class UIFilmPanel extends UIDataDashboardPanel<Film> implements IFlightSu
         this.selectedMainEditorPanel = this.cameraEditor;
 
         /* Icon bar buttons */
-        this.openFilmMenu = new UIIcon(Icons.GEAR, (b) ->
+        this.openFilmMenu = new UIIcon(Icons.MORE, (b) ->
         {
             this.getContext().replaceContextMenu(this::fillFilmContextMenu);
         });
@@ -449,15 +451,14 @@ public class UIFilmPanel extends UIDataDashboardPanel<Film> implements IFlightSu
 
         this.topBarActions = new UIElement();
         this.topBarActions.relative(this.tabBar).x(1F, -FILM_TOP_BAR_ACTIONS_WIDTH).w(FILM_TOP_BAR_ACTIONS_WIDTH).h(UIDataTabs.TABS_HEIGHT_PX).row(0).resize();
-        this.openOverlay.wh(FILM_TOP_BAR_BUTTON_SIZE, FILM_TOP_BAR_BUTTON_SIZE).tooltip(UIKeys.PANELS_CONTEXT_OPEN, Direction.BOTTOM);
+        this.openOverlay.wh(FILM_TOP_BAR_BUTTON_SIZE, FILM_TOP_BAR_BUTTON_SIZE).tooltip(UIKeys.FILM_TITLE, Direction.BOTTOM);
         this.saveIcon.wh(FILM_TOP_BAR_BUTTON_SIZE, FILM_TOP_BAR_BUTTON_SIZE).tooltip(UIKeys.GENERAL_SAVE, Direction.BOTTOM);
         this.openCameraEditor.wh(FILM_TOP_BAR_BUTTON_SIZE, FILM_TOP_BAR_BUTTON_SIZE);
         this.openReplayEditor.wh(FILM_TOP_BAR_BUTTON_SIZE, FILM_TOP_BAR_BUTTON_SIZE);
-        this.openProductionNotes.wh(FILM_TOP_BAR_BUTTON_SIZE, FILM_TOP_BAR_BUTTON_SIZE);
-        this.layoutPresetsButton.wh(FILM_TOP_BAR_BUTTON_SIZE, FILM_TOP_BAR_BUTTON_SIZE);
-        this.lockLayoutButton.wh(FILM_TOP_BAR_BUTTON_SIZE, FILM_TOP_BAR_BUTTON_SIZE);
         this.openFilmMenu.wh(FILM_TOP_BAR_BUTTON_SIZE, FILM_TOP_BAR_BUTTON_SIZE);
-        this.topBarActions.add(this.openOverlay, this.saveIcon, this.openCameraEditor, this.openReplayEditor, this.openProductionNotes, this.layoutPresetsButton, this.lockLayoutButton, this.openFilmMenu);
+        this.topBarSeparator = new UIElement();
+        this.topBarSeparator.wh(FILM_TOP_BAR_SEPARATOR_WIDTH, UIDataTabs.TABS_HEIGHT_PX);
+        this.topBarActions.add(new UIRenderable(this::renderTopBarActions), this.openOverlay, this.saveIcon, this.openCameraEditor, this.openReplayEditor, this.topBarSeparator, this.openFilmMenu);
         this.tabBar.add(this.topBarActions);
 
         this.editor.add(new UIRenderable(this::renderPanelSurfaces), this.main, new UIRenderable(this::renderPanelBorders), new UIRenderable(this::renderIcons), new UIRenderable(this::renderDropZoneHighlight));
@@ -1723,6 +1724,15 @@ public class UIFilmPanel extends UIDataDashboardPanel<Film> implements IFlightSu
             return;
         }
 
+        menu.action(Icons.FILE, IKey.constant("BBS Production Notes"), this::openProductionNotes);
+        menu.action(Icons.LAYOUT, UIKeys.FILM_LAYOUT_PRESETS, () ->
+        {
+            UIContext ctx = this.getContext();
+            this.layoutPresetsController.openPresets(ctx, ctx.mouseX, ctx.mouseY);
+        });
+        menu.action(this.layoutLocked ? Icons.UNLOCKED : Icons.LOCKED, this.layoutLocked ? UIKeys.FILM_LAYOUT_UNLOCK : UIKeys.FILM_LAYOUT_LOCK, this::toggleLayoutLock);
+        menu.action(Icons.REFRESH, UIKeys.FILM_LAYOUT_RESET, this::resetFilmLayout);
+
         menu.action(Icons.LIST, UIKeys.FILM_OPEN_HISTORY, () ->
         {
             UIOverlay.addOverlay(this.getContext(), new UIUndoHistoryOverlay(this), 200, 0.6F);
@@ -2964,8 +2974,54 @@ public class UIFilmPanel extends UIDataDashboardPanel<Film> implements IFlightSu
         if (this.tabBar != null) this.renderChromePanel(context, this.tabBar.area, 0, 0);
         if (this.preview != null && this.preview.icons != null) this.renderChromePanel(context, this.preview.getToolbarArea(), 6, 2);
 
-        if (this.cameraEditor.isVisible()) UIDashboardPanels.renderHighlightHorizontal(context.batcher, this.openCameraEditor.area);
-        if (this.replayEditor.isVisible()) UIDashboardPanels.renderHighlightHorizontal(context.batcher, this.openReplayEditor.area);
+    }
+
+    private void renderTopBarActions(UIContext context)
+    {
+        if (this.topBarActions == null || !this.topBarActions.isVisible())
+        {
+            return;
+        }
+
+        this.renderTopBarButton(context, this.openOverlay, false);
+        this.renderTopBarButton(context, this.saveIcon, false);
+        this.renderTopBarButton(context, this.openCameraEditor, this.cameraEditor.isVisible());
+        this.renderTopBarButton(context, this.openReplayEditor, this.replayEditor.isVisible());
+        this.renderTopBarSeparator(context);
+        this.renderTopBarButton(context, this.openFilmMenu, false);
+    }
+
+    private void renderTopBarButton(UIContext context, UIIcon button, boolean active)
+    {
+        if (button == null || !button.isVisible())
+        {
+            return;
+        }
+
+        Area area = button.area;
+        boolean hover = area.isInside(context.mouseX, context.mouseY);
+
+        if (active)
+        {
+            UIDashboardPanels.renderHighlight(context.batcher, area, Direction.BOTTOM);
+        }
+        else if (hover)
+        {
+            context.batcher.box(area.x, area.y, area.ex(), area.ey(), BBSSettings.color(BBSSettings.raisedSurface(), Colors.A25));
+        }
+    }
+
+    private void renderTopBarSeparator(UIContext context)
+    {
+        if (this.topBarSeparator == null || !this.topBarSeparator.isVisible())
+        {
+            return;
+        }
+
+        Area area = this.topBarSeparator.area;
+        int x = area.mx();
+
+        context.batcher.box(x, area.y + 3, x + 1, area.ey() - 3, BBSSettings.dividerColor());
     }
 
     /**
@@ -3028,11 +3084,6 @@ public class UIFilmPanel extends UIDataDashboardPanel<Film> implements IFlightSu
         if (this.editor.isVisible())
         {
             this.preview.area.render(context.batcher, Colors.A75);
-        }
-
-        if (this.getData() == null)
-        {
-            this.openOverlay.area.copy(this.openFilmMenu.area);
         }
 
         BBSSettings.lightInputs = true;
@@ -3235,9 +3286,7 @@ public class UIFilmPanel extends UIDataDashboardPanel<Film> implements IFlightSu
 
     private void renderDividers(UIContext context)
     {
-        Area a1 = this.openFilmMenu.area;
-
-        context.batcher.box(a1.x + 3, a1.ey() + 4, a1.ex() - 3, a1.ey() + 5, 0x22ffffff);
+        this.renderTopBarSeparator(context);
     }
 
     @Override

@@ -60,7 +60,6 @@ import java.util.Map;
 public class UIFilmPreview extends UIElement
 {
     private static final int CONTROL_BAR_HEIGHT = 20;
-    private static final int CONTROL_BAR_GAP = 6;
 
     private List<AudioClip> clips = new ArrayList<>();
     private UIFilmPanel panel;
@@ -129,10 +128,10 @@ public class UIFilmPreview extends UIElement
         this.panel = filmPanel;
 
         this.icons = new UIElement();
-        this.icons.relative(this).x(0).y(1F, -(CONTROL_BAR_HEIGHT + CONTROL_BAR_GAP / 2)).w(1F).h(CONTROL_BAR_HEIGHT);
+        this.icons.relative(this).x(0.5F).y(1F).anchor(0.5F, 1F);
         this.iconRow = UI.row(0, 0, CONTROL_BAR_HEIGHT);
         this.iconRow.row(0).resize().height(CONTROL_BAR_HEIGHT);
-        this.iconRow.relative(this.icons).x(0.5F).y(0).anchorX(0.5F);
+        this.iconRow.relative(this.icons);
 
         /* Preview buttons */
         this.onionSkin = new UIIcon(Icons.ONION_SKIN, (b) -> this.openOnionSkin());
@@ -451,7 +450,7 @@ public class UIFilmPreview extends UIElement
         int width = BBSRendering.getVideoWidth();
         int height = BBSRendering.getVideoHeight();
         int w = this.area.w;
-        int h = Math.max(2, this.area.h - CONTROL_BAR_HEIGHT - CONTROL_BAR_GAP);
+        int h = Math.max(2, this.area.h);
 
         Camera camera = new Camera();
 
