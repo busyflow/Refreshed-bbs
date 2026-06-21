@@ -130,6 +130,7 @@ public class UIFilmPreview extends UIElement
         this.icons = UI.row(0, 0, CONTROL_BAR_HEIGHT);
         this.icons.row(0).resize().height(CONTROL_BAR_HEIGHT);
         this.icons.relative(this).x(0.5F).y(1F).anchor(0.5F, 1F);
+        this.icons.mouseEventPropagataion(EventPropagation.BLOCK_INSIDE);
         this.iconRow = this.icons;
 
         /* Preview buttons */
@@ -469,9 +470,25 @@ public class UIFilmPreview extends UIElement
         return this.iconRow == null ? this.icons.area : this.iconRow.area;
     }
 
+    private boolean isToolbarAreaInside(UIContext context)
+    {
+        Area area = this.getToolbarArea();
+
+        return area != null
+            && context.mouseX >= area.x - 6
+            && context.mouseX <= area.ex() + 6
+            && context.mouseY >= area.y
+            && context.mouseY <= area.ey();
+    }
+
     @Override
     protected boolean subMouseClicked(UIContext context)
     {
+        if (this.isToolbarAreaInside(context))
+        {
+            return true;
+        }
+
         Area area = this.getViewport();
 
         if (area.isInside(context))
@@ -507,6 +524,11 @@ public class UIFilmPreview extends UIElement
     @Override
     protected boolean subMouseScrolled(UIContext context)
     {
+        if (this.isToolbarAreaInside(context))
+        {
+            return true;
+        }
+
         Area area = this.getViewport();
 
         if (area.isInside(context) && !this.panel.isFlying() && this.panel.getController().getPovMode() == UIFilmController.CAMERA_MODE_ORBIT)
@@ -540,6 +562,11 @@ public class UIFilmPreview extends UIElement
             }
 
             this.lassoPoints.clear();
+            return true;
+        }
+
+        if (this.isToolbarAreaInside(context))
+        {
             return true;
         }
 

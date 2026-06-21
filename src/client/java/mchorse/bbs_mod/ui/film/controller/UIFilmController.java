@@ -1463,7 +1463,18 @@ public class UIFilmController extends UIElement implements GizmoViewport
             return;
         }
 
-        this.getContext().replaceContextMenu(new UICameraModeRadialMenu(this));
+        this.getContext().replaceContextMenu((menu) ->
+        {
+            menu.autoKeys();
+
+            menu.action(this.getOrbitModeIcon(CAMERA_MODE_CAMERA), UIKeys.FILM_REPLAY_ORBIT_CAMERA, this.pov == CAMERA_MODE_CAMERA, () -> this.setPov(CAMERA_MODE_CAMERA));
+            menu.action(this.getOrbitModeIcon(CAMERA_MODE_FREE), UIKeys.FILM_REPLAY_ORBIT_FREE, this.pov == CAMERA_MODE_FREE, () -> this.setPov(CAMERA_MODE_FREE));
+            menu.action(this.getOrbitModeIcon(CAMERA_MODE_ORBIT), UIKeys.FILM_REPLAY_ORBIT_ORBIT, this.pov == CAMERA_MODE_ORBIT, () -> this.setPov(CAMERA_MODE_ORBIT));
+            menu.action(this.getOrbitModeIcon(CAMERA_MODE_FIRST_PERSON), UIKeys.FILM_REPLAY_ORBIT_FIRST_PERSON, this.pov == CAMERA_MODE_FIRST_PERSON, () -> this.setPov(CAMERA_MODE_FIRST_PERSON));
+            menu.action(this.getOrbitModeIcon(CAMERA_MODE_THIRD_PERSON_BACK), UIKeys.FILM_REPLAY_ORBIT_THIRD_PERSON_BACK, this.pov == CAMERA_MODE_THIRD_PERSON_BACK, () -> this.setPov(CAMERA_MODE_THIRD_PERSON_BACK));
+            menu.action(this.getOrbitModeIcon(CAMERA_MODE_THIRD_PERSON_FRONT), UIKeys.FILM_REPLAY_ORBIT_THIRD_PERSON_FRONT, this.pov == CAMERA_MODE_THIRD_PERSON_FRONT, () -> this.setPov(CAMERA_MODE_THIRD_PERSON_FRONT));
+            menu.action(this.getOrbitModeIcon(CAMERA_MODE_HANDS_ON_FIRST_PERSON), UIKeys.FILM_REPLAY_ORBIT_HANDS_ON_FIRST_PERSON, this.pov == CAMERA_MODE_HANDS_ON_FIRST_PERSON, () -> this.setPov(CAMERA_MODE_HANDS_ON_FIRST_PERSON));
+        });
     }
 
     public void toggleReplayMenu()
