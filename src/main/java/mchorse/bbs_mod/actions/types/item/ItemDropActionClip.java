@@ -7,8 +7,11 @@ import mchorse.bbs_mod.settings.values.numeric.ValueBoolean;
 import mchorse.bbs_mod.settings.values.numeric.ValueDouble;
 import mchorse.bbs_mod.settings.values.numeric.ValueFloat;
 import mchorse.bbs_mod.utils.clips.Clip;
+import net.minecraft.entity.EquipmentSlot;
 import net.minecraft.entity.ItemEntity;
 import net.minecraft.entity.LivingEntity;
+import net.minecraft.item.ItemStack;
+import net.minecraft.server.network.ServerPlayerEntity;
 
 public class ItemDropActionClip extends ItemActionClip
 {
@@ -50,21 +53,61 @@ public class ItemDropActionClip extends ItemActionClip
             return;
         }
 
-        double x = this.relative.get() ? this.posX.get() + player.getPos().x : this.posX.get();
-        double y = this.relative.get() ? this.posY.get() + player.getPos().y : this.posY.get();
-        double z = this.relative.get() ? this.posZ.get() + player.getPos().z : this.posZ.get();
+        LivingEntity dropper = actor == null ? player : actor;
+        double x = this.relative.get() ? this.posX.get() + dropper.getPos().x : this.posX.get();
+        double y = this.relative.get() ? this.posY.get() + dropper.getPos().y : this.posY.get();
+        double z = this.relative.get() ? this.posZ.get() + dropper.getPos().z : this.posZ.get();
+        ItemStack dropped = this.itemStack.get().copy();
+
+        this.removeDroppedStack(dropper, dropped.copy());
 
         removeReplayItemsForDrop(player.getServerWorld(), film, replay, this, tick);
 
         ItemEntity entity = new ItemEntity(
             player.getServerWorld(),
-            x, y, z, this.itemStack.get().copy(),
+            x, y, z, dropped,
             this.velocityX.get(), this.velocityY.get(), this.velocityZ.get()
         );
 
         entity.setToDefaultPickupDelay();
         tagReplayItem(entity, film, replay, this, tick);
         player.getWorld().spawnEntity(entity);
+    }
+
+    private void removeDroppedStack(LivingEntity dropper, ItemStack dropped)
+    {
+        if (dropped.isEmpty())
+        {
+            return;
+        }
+
+        if (dropper instanceof ServerPlayerEntity player)
+        {
+            for (int i = 0; i < player.getInventory().size() && !dropped.isEmpty(); i++)
+            {
+                ItemStack stack = player.getInventory().getStack(i);
+
+                if (ItemStack.canCombine(stack, dropped))
+                {
+                    int removed = Math.min(stack.getCount(), dropped.getCount());
+
+                    stack.decrement(removed);
+                    dropped.decrement(removed);
+                }
+            }
+
+            player.currentScreenHandler.sendContentUpdates();
+
+            return;
+        }
+
+        ItemStack hand = dropper.getEquippedStack(EquipmentSlot.MAINHAND);
+
+        if (ItemStack.canCombine(hand, dropped))
+        {
+            hand.decrement(Math.min(hand.getCount(), dropped.getCount()));
+            dropper.equipStack(EquipmentSlot.MAINHAND, hand);
+        }
     }
 
     @Override

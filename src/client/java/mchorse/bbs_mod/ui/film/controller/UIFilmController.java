@@ -27,6 +27,8 @@ import io.netty.util.collection.IntObjectMap;
 import mchorse.bbs_mod.BBSModClient;
 import mchorse.bbs_mod.BBSSettings;
 import mchorse.bbs_mod.actions.ActionState;
+import mchorse.bbs_mod.actions.types.item.ItemDropActionClip;
+import mchorse.bbs_mod.actions.types.item.ItemPickupActionClip;
 import mchorse.bbs_mod.camera.Camera;
 import mchorse.bbs_mod.camera.utils.TimeUtils;
 import mchorse.bbs_mod.camera.controller.RunnerCameraController;
@@ -95,6 +97,7 @@ import mchorse.bbs_mod.utils.Pair;
 import mchorse.bbs_mod.utils.PlayerUtils;
 import mchorse.bbs_mod.utils.RayTracing;
 import mchorse.bbs_mod.utils.colors.Colors;
+import mchorse.bbs_mod.utils.clips.Clip;
 import mchorse.bbs_mod.utils.joml.Matrices;
 import mchorse.bbs_mod.utils.keyframes.Keyframe;
 import mchorse.bbs_mod.utils.keyframes.KeyframeChannel;
@@ -2183,9 +2186,13 @@ public class UIFilmController extends UIElement implements GizmoViewport
 
     private ItemStack getHandsOnHotbarStack(PlayerInventory inventory, int slot, int selectedSlot)
     {
+        Replay replay = this.getReplay();
+
         if (slot == selectedSlot)
         {
-            return this.getHandsOnHandStack(false, inventory.getStack(slot));
+            ItemStack stack = this.getHandsOnHandStack(false, inventory.getStack(slot));
+
+            return this.getHandsOnActionHotbarStack(replay, slot, selectedSlot, stack);
         }
 
         Film film = this.panel.getData();
@@ -2200,7 +2207,75 @@ public class UIFilmController extends UIElement implements GizmoViewport
             }
         }
 
-        return inventory.getStack(slot);
+        return this.getHandsOnActionHotbarStack(replay, slot, selectedSlot, inventory.getStack(slot));
+    }
+
+    private ItemStack getHandsOnActionHotbarStack(Replay replay, int slot, int selectedSlot, ItemStack fallback)
+    {
+        if (this.isHandsOnInputActive() || replay == null || slot != selectedSlot)
+        {
+            return fallback == null ? ItemStack.EMPTY : fallback;
+        }
+
+        int previewTick = (int) this.getHandsOnPreviewTick(replay);
+        ItemStack stack = fallback == null ? ItemStack.EMPTY : fallback.copy();
+
+        for (Clip clip : replay.actions.get())
+        {
+            if (!clip.enabled.get() || clip.tick.get() > previewTick)
+            {
+                continue;
+            }
+
+            if (clip instanceof ItemPickupActionClip pickup)
+            {
+                stack = this.addHandsOnActionStack(stack, pickup.itemStack.get());
+            }
+            else if (clip instanceof ItemDropActionClip drop)
+            {
+                stack = this.removeHandsOnActionStack(stack, drop.itemStack.get());
+            }
+        }
+
+        return stack;
+    }
+
+    private ItemStack addHandsOnActionStack(ItemStack base, ItemStack picked)
+    {
+        if (picked == null || picked.isEmpty())
+        {
+            return base == null ? ItemStack.EMPTY : base;
+        }
+
+        if (base == null || base.isEmpty())
+        {
+            return picked.copy();
+        }
+
+        if (ItemStack.canCombine(base, picked))
+        {
+            ItemStack copy = base.copy();
+
+            copy.setCount(Math.min(copy.getMaxCount(), copy.getCount() + picked.getCount()));
+
+            return copy;
+        }
+
+        return base;
+    }
+
+    private ItemStack removeHandsOnActionStack(ItemStack base, ItemStack dropped)
+    {
+        if (base == null || base.isEmpty() || dropped == null || dropped.isEmpty() || !ItemStack.canCombine(base, dropped))
+        {
+            return base == null ? ItemStack.EMPTY : base;
+        }
+
+        ItemStack copy = base.copy();
+
+        copy.decrement(Math.min(copy.getCount(), dropped.getCount()));
+
+        return copy.isEmpty() ? ItemStack.EMPTY : copy;
     }
 
     private ItemStack getHandsOnHandStack(boolean offhand, ItemStack fallback)

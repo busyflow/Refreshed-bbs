@@ -16,8 +16,12 @@ import net.minecraft.world.LightType;
 import net.minecraft.world.World;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.Comparator;
+import java.util.IdentityHashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 
 public final class ReplayItemPreviewRenderer
 {
@@ -26,6 +30,7 @@ public final class ReplayItemPreviewRenderer
     private static final double ITEM_GRAVITY = -0.04D;
     private static final double ITEM_DRAG = 0.98D;
     private static final int ITEM_DESPAWN_AGE = 6000;
+    private static final Map<Clip, ItemEntity> PREVIEW_ENTITIES = new IdentityHashMap<>();
 
     private ReplayItemPreviewRenderer()
     {}
@@ -43,8 +48,19 @@ public final class ReplayItemPreviewRenderer
 
         if (drops.isEmpty())
         {
+            PREVIEW_ENTITIES.clear();
+
             return;
         }
+
+        Set<Clip> activeClips = Collections.newSetFromMap(new IdentityHashMap<>());
+
+        for (PreviewDrop drop : drops)
+        {
+            activeClips.add(drop.clip);
+        }
+
+        PREVIEW_ENTITIES.keySet().removeIf((clip) -> !activeClips.contains(clip));
 
         Vec3d camera = context.camera().getPos();
 
@@ -106,6 +122,7 @@ public final class ReplayItemPreviewRenderer
                 {
                     drops.add(new PreviewDrop(
                         stack,
+                        clip,
                         resolveDropPosition(drop, timedClip.replay),
                         new Vec3d(drop.velocityX.get(), drop.velocityY.get(), drop.velocityZ.get()),
                         clip.tick.get(),
@@ -214,7 +231,18 @@ public final class ReplayItemPreviewRenderer
     private static void renderDrop(World world, WorldRenderContext context, Vec3d camera, PreviewDrop drop)
     {
         Vec3d position = getPosition(drop);
-        ItemEntity entity = new ItemEntity(world, position.x, position.y, position.z, drop.stack.copy(), drop.velocity.x, drop.velocity.y, drop.velocity.z);
+        ItemEntity entity = PREVIEW_ENTITIES.get(drop.clip);
+
+        if (entity == null || entity.getWorld() != world)
+        {
+            entity = new ItemEntity(world, position.x, position.y, position.z, drop.stack.copy(), drop.velocity.x, drop.velocity.y, drop.velocity.z);
+            PREVIEW_ENTITIES.put(drop.clip, entity);
+        }
+
+        entity.setPosition(position.x, position.y, position.z);
+        entity.setVelocity(drop.velocity);
+        entity.setStack(drop.stack.copy());
+
         BlockPos lightPos = BlockPos.ofFloored(position);
         int sky = world.getLightLevel(LightType.SKY, lightPos);
         int block = world.getLightLevel(LightType.BLOCK, lightPos);
@@ -263,14 +291,16 @@ public final class ReplayItemPreviewRenderer
     private static class PreviewDrop
     {
         private final ItemStack stack;
+        private final Clip clip;
         private final Vec3d position;
         private final Vec3d velocity;
         private final int tick;
         private final int age;
 
-        private PreviewDrop(ItemStack stack, Vec3d position, Vec3d velocity, int tick, int age)
+        private PreviewDrop(ItemStack stack, Clip clip, Vec3d position, Vec3d velocity, int tick, int age)
         {
             this.stack = stack;
+            this.clip = clip;
             this.position = position;
             this.velocity = velocity;
             this.tick = tick;

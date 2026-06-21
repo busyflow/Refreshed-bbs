@@ -9,8 +9,10 @@ import mchorse.bbs_mod.utils.clips.Clip;
 import net.minecraft.entity.Entity;
 import net.minecraft.entity.ItemEntity;
 import net.minecraft.entity.LivingEntity;
+import net.minecraft.entity.EquipmentSlot;
 import net.minecraft.item.ItemStack;
 import net.minecraft.network.packet.s2c.play.ItemPickupAnimationS2CPacket;
+import net.minecraft.server.network.ServerPlayerEntity;
 import net.minecraft.server.world.ServerWorld;
 import net.minecraft.util.math.Box;
 import net.minecraft.util.math.Vec3d;
@@ -113,8 +115,59 @@ public class ItemPickupActionClip extends ItemActionClip
             return;
         }
 
-        this.sendPickupAnimation(player.getServerWorld(), item, picker, pickedUp);
-        this.consumeItem(item, pickedUp);
+        ItemStack pickedStack = item.getStack().copy();
+
+        pickedStack.setCount(pickedUp);
+
+        int accepted = this.givePickedStack(picker, pickedStack);
+
+        if (accepted <= 0)
+        {
+            return;
+        }
+
+        this.sendPickupAnimation(player.getServerWorld(), item, picker, accepted);
+        this.consumeItem(item, accepted);
+    }
+
+    private int givePickedStack(LivingEntity picker, ItemStack pickedStack)
+    {
+        if (pickedStack.isEmpty())
+        {
+            return 0;
+        }
+
+        if (picker instanceof ServerPlayerEntity player)
+        {
+            ItemStack remaining = pickedStack.copy();
+            int before = remaining.getCount();
+
+            player.getInventory().insertStack(remaining);
+            player.currentScreenHandler.sendContentUpdates();
+
+            return before - remaining.getCount();
+        }
+
+        ItemStack hand = picker.getEquippedStack(EquipmentSlot.MAINHAND);
+
+        if (hand.isEmpty())
+        {
+            picker.equipStack(EquipmentSlot.MAINHAND, pickedStack.copy());
+
+            return pickedStack.getCount();
+        }
+
+        if (ItemStack.canCombine(hand, pickedStack) && hand.getCount() < hand.getMaxCount())
+        {
+            int accepted = Math.min(pickedStack.getCount(), hand.getMaxCount() - hand.getCount());
+
+            hand.increment(accepted);
+            picker.equipStack(EquipmentSlot.MAINHAND, hand);
+
+            return accepted;
+        }
+
+        return 0;
     }
 
     private ItemEntity findMatchingItem(SuperFakePlayer player, LivingEntity picker, Film film, Replay replay, Box box, double x, double y, double z)
