@@ -8,8 +8,10 @@ import mchorse.bbs_mod.settings.values.numeric.ValueInt;
 
 public class ValueVideoSettings extends ValueGroup
 {
-    public static final String DEFAULT_FFMPEG_ARGUMENTS = "-f rawvideo -pix_fmt bgr24 -s %WIDTH%x%HEIGHT% -r %FPS% -i - -vf %FILTERS% -c:v libx264 -preset ultrafast -tune zerolatency -qp 18 -pix_fmt yuv420p %NAME%.mp4";
-    public static final String DEFAULT_AUDIO_FFMPEG_ARGUMENTS = "-f rawvideo -pix_fmt bgr24 -s %WIDTH%x%HEIGHT% -r %FPS% -i - -i %AUDIO_TRACK% -vf %FILTERS% -c:v libx264 -preset ultrafast -tune zerolatency -qp 18 -pix_fmt yuv420p -c:a aac -b:a 128k -shortest %NAME%.mp4";
+    public static final String LEGACY_FFMPEG_ARGUMENTS = "-f rawvideo -pix_fmt bgr24 -s %WIDTH%x%HEIGHT% -r %FPS% -i - -vf %FILTERS% -c:v libx264 -preset ultrafast -tune zerolatency -qp 18 -pix_fmt yuv420p %NAME%.mp4";
+    public static final String LEGACY_AUDIO_FFMPEG_ARGUMENTS = "-f rawvideo -pix_fmt bgr24 -s %WIDTH%x%HEIGHT% -r %FPS% -i - -i %AUDIO_TRACK% -vf %FILTERS% -c:v libx264 -preset ultrafast -tune zerolatency -qp 18 -pix_fmt yuv420p -c:a aac -b:a 128k -shortest %NAME%.mp4";
+    public static final String DEFAULT_FFMPEG_ARGUMENTS = "-f rawvideo -pix_fmt bgr24 -s %WIDTH%x%HEIGHT% -r %FPS% -i - -vf %FILTERS%,scale=in_range=pc:out_range=pc:out_color_matrix=bt709 -c:v libx264 -preset ultrafast -tune zerolatency -qp 18 -pix_fmt yuv420p -color_range pc -colorspace bt709 -color_primaries bt709 -color_trc bt709 %NAME%.mp4";
+    public static final String DEFAULT_AUDIO_FFMPEG_ARGUMENTS = "-f rawvideo -pix_fmt bgr24 -s %WIDTH%x%HEIGHT% -r %FPS% -i - -i %AUDIO_TRACK% -vf %FILTERS%,scale=in_range=pc:out_range=pc:out_color_matrix=bt709 -c:v libx264 -preset ultrafast -tune zerolatency -qp 18 -pix_fmt yuv420p -color_range pc -colorspace bt709 -color_primaries bt709 -color_trc bt709 -c:a aac -b:a 128k -shortest %NAME%.mp4";
 
     public final ValueString arguments = new ValueString("arguments", DEFAULT_FFMPEG_ARGUMENTS);
     public final ValueString argumentsAudio = new ValueString("arguments_audio", DEFAULT_AUDIO_FFMPEG_ARGUMENTS);
@@ -51,5 +53,13 @@ public class ValueVideoSettings extends ValueGroup
         this.add(this.openFolderAfterExport);
         this.add(this.playSoundAfterExport);
         this.add(this.disableSmoothFontDuringExport);
+    }
+
+    public String getArguments(boolean withAudio)
+    {
+        String value = withAudio ? this.argumentsAudio.get() : this.arguments.get();
+        String legacy = withAudio ? LEGACY_AUDIO_FFMPEG_ARGUMENTS : LEGACY_FFMPEG_ARGUMENTS;
+
+        return legacy.equals(value) ? (withAudio ? DEFAULT_AUDIO_FFMPEG_ARGUMENTS : DEFAULT_FFMPEG_ARGUMENTS) : value;
     }
 }

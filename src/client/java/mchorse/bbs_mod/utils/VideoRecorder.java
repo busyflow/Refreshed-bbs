@@ -96,9 +96,7 @@ public class VideoRecorder
 
             Path path = Paths.get(movies.toString());
             String movieName = StringUtils.createTimestampFilename();
-            String params = audioFile == null
-                ? BBSSettings.videoSettings.arguments.get()
-                : BBSSettings.videoSettings.argumentsAudio.get();
+            String params = BBSSettings.videoSettings.getArguments(audioFile != null);
             StringBuilder filters = new StringBuilder("vflip");
             float frameRate = (float) BBSRendering.getVideoFrameRate();
 
