@@ -658,6 +658,7 @@ public class BBSSettings {
 		selectionHighlightColor = builder.getInt("selection_highlight_color", 0x2effffff).colorAlpha();
 		theme = builder.getInt("theme", DEFAULT_THEME);
 		tooltipStyle = theme;
+		uiFontSize = builder.getInt("ui_font_size", 100, 50, 200);
 		editorTrackWidth = builder.getInt("track_width", 2, 1, 10);
 		keyframeDefaultShape = builder.getInt("keyframe_default_shape", 0, 0, KeyframeShape.values().length - 1);
 		keyframePointSize = builder.getInt("keyframe_point_size", 3, 1, 12);
@@ -671,8 +672,6 @@ public class BBSSettings {
 		lightTheme.invisible();
 		uiFont = builder.getString("ui_font", "minecraft:default");
 		uiFont.invisible();
-		uiFontSize = builder.getInt("ui_font_size", 100, 100, 100);
-		uiFontSize.invisible();
 		uiTextShadow = builder.getBoolean("ui_text_shadow", true);
 		uiTextShadow.invisible();
 		uiUseSmoothFont = builder.getBoolean("ui_use_smooth_font", true);
