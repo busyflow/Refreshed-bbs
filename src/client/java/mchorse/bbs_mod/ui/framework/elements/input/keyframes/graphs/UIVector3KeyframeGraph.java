@@ -262,7 +262,7 @@ public class UIVector3KeyframeGraph extends UIKeyframeGraph
                 c = Colors.RED | Colors.A100;
             }
 
-            int offset = toRemove ? 4 : 3;
+            int offset = UIKeyframeDopeSheet.getKeyframePointOffset(toRemove);
 
             UIKeyframeDopeSheet.renderShape(frame, context, builder, matrix, x1, y, offset, c);
 
@@ -271,7 +271,7 @@ public class UIVector3KeyframeGraph extends UIKeyframeGraph
                 int rx = this.keyframes.toGraphX(frame.getTick() + frame.getRx(axis));
                 int ry = this.toGraphY(this.getValue(frame.getValue(), axis) + frame.getRy(axis));
 
-                UIKeyframeDopeSheet.renderShape(frame, context, builder, matrix, rx, ry, 3, c);
+                UIKeyframeDopeSheet.renderShape(frame, context, builder, matrix, rx, ry, offset, c);
             }
 
             if (prev != null && prev.getInterpolation().getInterp() == Interpolations.BEZIER)
@@ -279,7 +279,7 @@ public class UIVector3KeyframeGraph extends UIKeyframeGraph
                 int lx = this.keyframes.toGraphX(frame.getTick() - frame.getLx(axis));
                 int ly = this.toGraphY(this.getValue(frame.getValue(), axis) + frame.getLy(axis));
 
-                UIKeyframeDopeSheet.renderShape(frame, context, builder, matrix, lx, ly, 3, c);
+                UIKeyframeDopeSheet.renderShape(frame, context, builder, matrix, lx, ly, offset, c);
             }
         }
     }

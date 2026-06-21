@@ -29,18 +29,41 @@ public class UIDashboardPanels extends UIElement
 
     public static void renderHighlight(Batcher2D batcher, Area area)
     {
-        int color = BBSSettings.primaryColor.get();
-
-        batcher.box(area.x, area.ey() - 2, area.ex(), area.ey(), Colors.A100 | color);
-        batcher.gradientVBox(area.x, area.y, area.ex(), area.ey() - 2, color, Colors.A75 | color);
+        renderHighlight(batcher, area, Direction.BOTTOM);
     }
 
     public static void renderHighlightHorizontal(Batcher2D batcher, Area area)
     {
-        int color = BBSSettings.primaryColor.get();
+        renderHighlight(batcher, area, Direction.RIGHT);
+    }
 
-        batcher.box(area.ex() - 2, area.y, area.ex(), area.ey(), Colors.A100 | color);
-        batcher.gradientHBox(area.x, area.y, area.ex() - 2, area.ey(), color, Colors.A75 | color);
+    public static void renderHighlight(Batcher2D batcher, Area area, Direction direction)
+    {
+        int color = BBSSettings.primaryColor.get();
+        int bar = Colors.A100 | color;
+        int near = Colors.A75 | color;
+        int far = color;
+        int t = 2;
+
+        switch (direction)
+        {
+            case TOP:
+                batcher.box(area.x, area.y, area.ex(), area.y + t, bar);
+                batcher.gradientVBox(area.x, area.y + t, area.ex(), area.ey(), near, far);
+                break;
+            case BOTTOM:
+                batcher.box(area.x, area.ey() - t, area.ex(), area.ey(), bar);
+                batcher.gradientVBox(area.x, area.y, area.ex(), area.ey() - t, far, near);
+                break;
+            case LEFT:
+                batcher.box(area.x, area.y, area.x + t, area.ey(), bar);
+                batcher.gradientHBox(area.x + t, area.y, area.ex(), area.ey(), near, far);
+                break;
+            case RIGHT:
+                batcher.box(area.ex() - t, area.y, area.ex(), area.ey(), bar);
+                batcher.gradientHBox(area.x, area.y, area.ex() - t, area.ey(), far, near);
+                break;
+        }
     }
 
     public UIDashboardPanels()
@@ -59,15 +82,7 @@ public class UIDashboardPanels extends UIElement
             {
                 if (this.panel == this.panels.get(i))
                 {
-                    Area iconArea = ((UIIcon) this.panelButtons.getChildren().get(i)).area;
-                    int accent = BBSSettings.primaryColor.get() & Colors.RGB;
-
-                    /* Soft accent glow pooling behind the active panel icon so
-                     * the current tab reads as lit from within. Drawn in the
-                     * scroll view's preRender, i.e. underneath the icon. */
-                    context.batcher.radialGradient(iconArea.mx(), iconArea.my(), iconArea.w * 0.85F, withAlpha(accent, 0x44), withAlpha(accent, 0x00));
-
-                    renderHighlight(context.batcher, iconArea);
+                    renderHighlight(context.batcher, ((UIIcon) this.panelButtons.getChildren().get(i)).area, Direction.BOTTOM);
                 }
             }
         });
@@ -160,33 +175,8 @@ public class UIDashboardPanels extends UIElement
          * reads as outer chrome separating the panel area from the rest
          * of the screen. Rounding here would create a "menu inside a
          * menu" look the rest of the BBS UI doesn't intend. */
-        context.batcher.flatBox(area.x, area.y, area.ex(), area.ey(), BBSSettings.editorBackgroundColor());
-
-        /* Faint top-down sheen over the flat base so the bar reads as a lit
-         * surface rather than a dead rectangle. */
-        context.batcher.gradientVBox(area.x, area.y, area.ex(), area.ey(), 0x14ffffff, 0x00ffffff);
-
-        /* Accent hairline along the top edge: the seam between the panel area
-         * above and the chrome below, tinted with the user's accent color. */
-        int accent = BBSSettings.primaryColor.get() & Colors.RGB;
-
-        context.batcher.box(area.x, area.y, area.ex(), area.y + 1, withAlpha(accent, 0x55));
-
-        /* Soft separator between the pinned cluster and the scrolling panel
-         * buttons, fading out toward the top and bottom so it doesn't read as
-         * a hard slab. */
-        int sx = a.ex() + 2;
-        int sy1 = a.y + 3;
-        int sy2 = a.ey() - 3;
-        int sm = (sy1 + sy2) / 2;
-
-        context.batcher.gradientVBox(sx, sy1, sx + 1, sm, 0x00ffffff, 0x33ffffff);
-        context.batcher.gradientVBox(sx, sm, sx + 1, sy2, 0x33ffffff, 0x00ffffff);
-    }
-
-    private static int withAlpha(int rgb, int alpha)
-    {
-        return ((alpha & 0xff) << 24) | (rgb & Colors.RGB);
+        context.batcher.box(area.x, area.y, area.ex(), area.ey(), BBSSettings.chromeSurface());
+        context.batcher.box(a.ex() + 2, a.y + 3, a.ex() + 3, a.ey() - 3, 0x44ffffff);
     }
 
     public static class PanelEvent extends UIEvent<UIDashboardPanels>

@@ -77,6 +77,20 @@ public class UIKeyframeDopeSheet implements IUIKeyframeGraph
         return shape;
     }
 
+    public static int getKeyframePointOffset(boolean removing)
+    {
+        int size = BBSSettings.keyframePointSize == null ? 3 : BBSSettings.keyframePointSize.get();
+
+        return removing ? size + 1 : size;
+    }
+
+    public static int getKeyframeInnerOffset()
+    {
+        int size = BBSSettings.keyframePointSize == null ? 3 : BBSSettings.keyframePointSize.get();
+
+        return Math.max(1, size - 1);
+    }
+
     public UIKeyframeDopeSheet(UIKeyframes keyframes)
     {
         this.keyframes = keyframes;
@@ -1193,7 +1207,7 @@ public class UIKeyframeDopeSheet implements IUIKeyframeGraph
 
             if (previous.getFactory().compare(previous.getValue(), frame.getValue()))
             {
-                int w = trackWidth + 2;
+                int w = BBSSettings.keyframeTrackLineSize == null ? trackWidth + 2 : BBSSettings.keyframeTrackLineSize.get();
 
                 context.batcher.fillRect(builder, matrix, xx, my - w / 2, this.keyframes.toGraphX(frame.getTick()) - xx, w, c, c, c, c);
             }
@@ -1245,7 +1259,7 @@ public class UIKeyframeDopeSheet implements IUIKeyframeGraph
                 c = Colors.RED | Colors.A100;
             }
 
-            int pointOffset = toRemove ? 4 : 3;
+            int pointOffset = getKeyframePointOffset(toRemove);
 
             renderShape(frame, context, builder, matrix, x1, my, pointOffset, c);
         }
@@ -1257,9 +1271,10 @@ public class UIKeyframeDopeSheet implements IUIKeyframeGraph
             int c = sheet.selection.has(j) ? Colors.ACTIVE : 0;
             int mx = this.keyframes.toGraphX(frame.getTick());
             int mc = c | Colors.A100;
-            IKeyframeShapeRenderer shapeResult = renderShape(frame, context, builder, matrix, mx, my, 2, mc);
+            int innerOffset = getKeyframeInnerOffset();
+            IKeyframeShapeRenderer shapeResult = renderShape(frame, context, builder, matrix, mx, my, innerOffset, mc);
 
-            shapeResult.renderKeyframeBackground(context, builder, matrix, mx, my, 2, mc);
+            shapeResult.renderKeyframeBackground(context, builder, matrix, mx, my, innerOffset, mc);
         }
 
         RenderSystem.enableBlend();
@@ -1311,7 +1326,7 @@ public class UIKeyframeDopeSheet implements IUIKeyframeGraph
                 c = Colors.RED | Colors.A100;
             }
 
-            int pointOffset = toRemove ? 4 : 3;
+            int pointOffset = getKeyframePointOffset(toRemove);
 
             renderShape(frame, context, builder, matrix, x1, my, pointOffset, c);
         }
@@ -1322,9 +1337,10 @@ public class UIKeyframeDopeSheet implements IUIKeyframeGraph
             int c = sheet.selection.has(j) ? Colors.ACTIVE : 0;
             int mx = this.keyframes.toGraphX(frame.getTick());
             int mc = c | Colors.A100;
-            IKeyframeShapeRenderer shapeResult = renderShape(frame, context, builder, matrix, mx, my, 2, mc);
+            int innerOffset = getKeyframeInnerOffset();
+            IKeyframeShapeRenderer shapeResult = renderShape(frame, context, builder, matrix, mx, my, innerOffset, mc);
 
-            shapeResult.renderKeyframeBackground(context, builder, matrix, mx, my, 2, mc);
+            shapeResult.renderKeyframeBackground(context, builder, matrix, mx, my, innerOffset, mc);
         }
     }
 

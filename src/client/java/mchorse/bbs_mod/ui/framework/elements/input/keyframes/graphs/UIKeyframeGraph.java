@@ -672,7 +672,7 @@ public class UIKeyframeGraph implements IUIKeyframeGraph
                 c = Colors.RED | Colors.A100;
             }
 
-            int offset = toRemove ? 4 : 3;
+            int offset = UIKeyframeDopeSheet.getKeyframePointOffset(toRemove);
 
             UIKeyframeDopeSheet.renderShape(frame, context, builder, matrix, x1, y, offset, c);
 
@@ -681,7 +681,7 @@ public class UIKeyframeGraph implements IUIKeyframeGraph
                 int rx = this.keyframes.toGraphX(frame.getTick() + frame.rx);
                 int ry = this.toGraphY(sheet.channel.getFactory().getY(frame.getValue()) + frame.ry);
 
-                UIKeyframeDopeSheet.renderShape(frame, context, builder, matrix, rx, ry, 3, c);
+                UIKeyframeDopeSheet.renderShape(frame, context, builder, matrix, rx, ry, offset, c);
             }
 
             if (prev != null && prev.getInterpolation().getInterp() == Interpolations.BEZIER)
@@ -689,7 +689,7 @@ public class UIKeyframeGraph implements IUIKeyframeGraph
                 int lx = this.keyframes.toGraphX(frame.getTick() - frame.lx);
                 int ly = this.toGraphY(sheet.channel.getFactory().getY(frame.getValue()) + frame.ly);
 
-                UIKeyframeDopeSheet.renderShape(frame, context, builder, matrix, lx, ly, 3, c);
+                UIKeyframeDopeSheet.renderShape(frame, context, builder, matrix, lx, ly, offset, c);
             }
         }
 
@@ -703,17 +703,18 @@ public class UIKeyframeGraph implements IUIKeyframeGraph
             int c = sheet.selection.has(j) ? Colors.ACTIVE : 0;
             int mx = this.keyframes.toGraphX(frame.getTick());
             int mc = c | Colors.A100;
-            IKeyframeShapeRenderer shapeResult = UIKeyframeDopeSheet.renderShape(frame, context, builder, matrix, mx, y, 2, mc);
+            int innerOffset = UIKeyframeDopeSheet.getKeyframeInnerOffset();
+            IKeyframeShapeRenderer shapeResult = UIKeyframeDopeSheet.renderShape(frame, context, builder, matrix, mx, y, innerOffset, mc);
 
-            shapeResult.renderKeyframeBackground(context, builder, matrix, mx, y, 2, mc);
+            shapeResult.renderKeyframeBackground(context, builder, matrix, mx, y, innerOffset, mc);
 
             if (frame.getInterpolation().getInterp() == Interpolations.BEZIER)
             {
                 int rx = this.keyframes.toGraphX(frame.getTick() + frame.rx);
                 int ry = this.toGraphY(sheet.channel.getFactory().getY(frame.getValue()) + frame.ry);
 
-                shapeResult = UIKeyframeDopeSheet.renderShape(frame, context, builder, matrix, rx, ry, 2, c | Colors.A100);
-                shapeResult.renderKeyframeBackground(context, builder, matrix, rx, ry, 2, c | Colors.A100);
+                shapeResult = UIKeyframeDopeSheet.renderShape(frame, context, builder, matrix, rx, ry, innerOffset, c | Colors.A100);
+                shapeResult.renderKeyframeBackground(context, builder, matrix, rx, ry, innerOffset, c | Colors.A100);
             }
 
             if (prev != null && prev.getInterpolation().getInterp() == Interpolations.BEZIER)
@@ -721,8 +722,8 @@ public class UIKeyframeGraph implements IUIKeyframeGraph
                 int lx = this.keyframes.toGraphX(frame.getTick() - frame.lx);
                 int ly = this.toGraphY(sheet.channel.getFactory().getY(frame.getValue()) + frame.ly);
 
-                shapeResult = UIKeyframeDopeSheet.renderShape(frame, context, builder, matrix, lx, ly, 2, c | Colors.A100);
-                shapeResult.renderKeyframeBackground(context, builder, matrix, lx, ly, 2, c | Colors.A100);
+                shapeResult = UIKeyframeDopeSheet.renderShape(frame, context, builder, matrix, lx, ly, innerOffset, c | Colors.A100);
+                shapeResult.renderKeyframeBackground(context, builder, matrix, lx, ly, innerOffset, c | Colors.A100);
             }
         }
     }

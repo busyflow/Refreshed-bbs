@@ -199,6 +199,8 @@ public class BBSSettings {
 	public static ValueBoolean altRightClickPoseFallbackInsert;
 	public static ValueBoolean alwaysShowPoseLimbTracks;
 	public static ValueInt keyframeDefaultShape;
+	public static ValueInt keyframePointSize;
+	public static ValueInt keyframeTrackLineSize;
 
 	/* Better gizmo */
 	public static ValueFloat gizmoScale;
@@ -658,6 +660,8 @@ public class BBSSettings {
 		tooltipStyle = theme;
 		editorTrackWidth = builder.getInt("track_width", 2, 1, 10);
 		keyframeDefaultShape = builder.getInt("keyframe_default_shape", 0, 0, KeyframeShape.values().length - 1);
+		keyframePointSize = builder.getInt("keyframe_point_size", 3, 1, 12);
+		keyframeTrackLineSize = builder.getInt("keyframe_track_line_size", 4, 1, 16);
 
 		/* Compatibility-only values for Stolen-Art features that still reference
 		 * old customization fields. They are hidden and no longer drive the menu theme. */
@@ -886,6 +890,8 @@ public class BBSSettings {
 			migrateKey(map, "appearance", "ambience_theme", ambienceTheme);
 			migrateKey(map, "appearance", "track_width", editorTrackWidth);
 			migrateKey(map, "appearance", "keyframe_default_shape", keyframeDefaultShape);
+			migrateKey(map, "appearance", "keyframe_point_size", keyframePointSize);
+			migrateKey(map, "appearance", "keyframe_track_line_size", keyframeTrackLineSize);
 
 			/* appearance -> transformation */
 			migrateKey(map, "appearance", "axes_scale", axesScale);
