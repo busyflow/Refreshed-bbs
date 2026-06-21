@@ -127,11 +127,10 @@ public class UIFilmPreview extends UIElement
     {
         this.panel = filmPanel;
 
-        this.icons = new UIElement();
+        this.icons = UI.row(0, 0, CONTROL_BAR_HEIGHT);
+        this.icons.row(0).resize().height(CONTROL_BAR_HEIGHT);
         this.icons.relative(this).x(0.5F).y(1F).anchor(0.5F, 1F);
-        this.iconRow = UI.row(0, 0, CONTROL_BAR_HEIGHT);
-        this.iconRow.row(0).resize().height(CONTROL_BAR_HEIGHT);
-        this.iconRow.relative(this.icons);
+        this.iconRow = this.icons;
 
         /* Preview buttons */
         this.onionSkin = new UIIcon(Icons.ONION_SKIN, (b) -> this.openOnionSkin());
@@ -319,7 +318,6 @@ public class UIFilmPreview extends UIElement
         this.centerLinesMove.context((menu) -> menu.action(Icons.REFRESH, mchorse.bbs_mod.l10n.keys.IKey.constant("Reset axis"), this::resetCenterLines));
 
         this.iconRow.add(this.onionSkin, this.plause, this.teleport, this.duplicatorTool, this.lassoTool, this.flight, this.gizmoFixedSize, this.control, this.perspective, this.recordReplay, this.recordVideo, this.centerLinesMove);
-        this.icons.add(this.iconRow);
         this.add(this.icons);
     }
 
