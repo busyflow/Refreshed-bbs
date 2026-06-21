@@ -22,6 +22,11 @@ public abstract class UIBaseMenu
 {
     public static boolean renderAxes = true;
 
+    public static boolean shouldRenderAxes()
+    {
+        return renderAxes;
+    }
+
     private static InputRenderer inputRenderer = new InputRenderer();
 
     private UIRootElement root;

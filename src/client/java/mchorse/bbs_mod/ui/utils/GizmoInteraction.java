@@ -71,7 +71,7 @@ public class GizmoInteraction
         {
             int index = stencil.getIndex();
 
-            if (this.isGizmoHandlePick(stencil, index))
+            if (index >= Gizmo.STENCIL_X && index <= Gizmo.STENCIL_MAX)
             {
                 return this.startGizmo(context, index);
             }
@@ -242,19 +242,7 @@ public class GizmoInteraction
 
         int index = stencil.getIndex();
 
-        return this.isGizmoHandlePick(stencil, index);
-    }
-
-    private boolean isGizmoHandlePick(StencilFormFramebuffer stencil, int index)
-    {
-        if (index < Gizmo.STENCIL_X || index > Gizmo.STENCIL_MAX)
-        {
-            return false;
-        }
-
-        Pair<Form, String> picked = stencil.getPicked();
-
-        return picked == null || picked.a == null;
+        return index >= Gizmo.STENCIL_X && index <= Gizmo.STENCIL_MAX;
     }
 
     private void clearPending()

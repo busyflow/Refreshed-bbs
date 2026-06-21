@@ -27,6 +27,7 @@ import net.minecraft.client.util.math.MatrixStack;
 import net.minecraft.client.gl.GlUniform;
 import net.minecraft.client.gl.ShaderProgram;
 import net.minecraft.client.gl.VertexBuffer;
+import net.minecraft.util.math.RotationAxis;
 import org.joml.Matrix3f;
 import org.joml.Matrix4f;
 import org.joml.Quaternionf;
@@ -103,6 +104,13 @@ public class Gizmo
      * world position without having to thread it through every call site. */
     private final Matrix4f lastRenderMatrix = new Matrix4f();
     private boolean hasLastRenderMatrix;
+
+    /* While an axis ring is dragged the whole gizmo is drawn from the
+     * orientation captured at grab time, so the ring stays put (only the pie
+     * sweeps) instead of writhing as the live rotation is recomposed from euler
+     * angles each frame — most visible in local/world space. */
+    private final Matrix4f bakedRotationMatrix = new Matrix4f();
+    private boolean hasBakedRotation;
 
     /* VBO caching for rotation rings to save resources */
     private VertexBuffer rotateRingVbo;
@@ -358,7 +366,7 @@ public class Gizmo
     public void renderSphereHighlight(UIContext context, Matrix4f projection, Area area)
     {
         if (!this.sphereHovered || !this.hasLastSphereMatrix || !this.isSphereInteractive()
-            || !UIBaseMenu.renderAxes || this.rotateSphereVbo == null || projection == null || area == null)
+            || !UIBaseMenu.shouldRenderAxes() || this.rotateSphereVbo == null || projection == null || area == null)
         {
             return;
         }
@@ -514,6 +522,7 @@ public class Gizmo
         if (this.currentTransform == transform)
         {
             this.currentTransform = null;
+            this.hasBakedRotation = false;
 
             if (this.index < STENCIL_X || this.index > STENCIL_MAX)
             {
@@ -544,6 +553,7 @@ public class Gizmo
         stack.push();
         MatrixStackUtils.scaleBack(stack);
         this.captureRenderMatrix(stack);
+        this.applyBakedRotation(stack);
 
         if (BBSSettings.gizmos.get())
         {
@@ -673,15 +683,6 @@ public class Gizmo
         }
     }
 
-    private void drawCachedSphere(MatrixStack stack, VertexBuffer vbo, float r, float g, float b, float a)
-    {
-        RenderSystem.setShaderColor(r, g, b, a);
-        vbo.bind();
-        vbo.draw(stack.peek().getPositionMatrix(), RenderSystem.getProjectionMatrix(), GameRenderer.getPositionColorProgram());
-        VertexBuffer.unbind();
-        RenderSystem.setShaderColor(1F, 1F, 1F, 1F);
-    }
-
     private void drawCachedRing(MatrixStack stack, VertexBuffer vbo, Axis axis, int color)
     {
         float alpha = Colors.getA(color);
@@ -698,8 +699,8 @@ public class Gizmo
     {
         stack.push();
         
-        if (axis == Axis.X) stack.multiply(net.minecraft.util.math.RotationAxis.POSITIVE_Z.rotation(MathUtils.PI / 2F));
-        if (axis == Axis.Z) stack.multiply(net.minecraft.util.math.RotationAxis.POSITIVE_X.rotation(MathUtils.PI / 2F));
+        if (axis == Axis.X) stack.multiply(RotationAxis.POSITIVE_Z.rotation(MathUtils.PI / 2F));
+        if (axis == Axis.Z) stack.multiply(RotationAxis.POSITIVE_X.rotation(MathUtils.PI / 2F));
 
         RenderSystem.setShaderColor(r, g, b, a);
         vbo.bind();
@@ -783,18 +784,16 @@ public class Gizmo
 
         if (sweepDir == 0) sweepDir = 1;
 
+        /* The ring is baked static for the whole drag (see applyBakedRotation),
+         * so the pie grows from the fixed grab angle in every space — no
+         * counter-rotation to cancel a live-rotating frame is needed. */
         float startDeg = MathUtils.toDeg((float) Math.atan2(pz, px));
         float sweepDeg = this.currentTransform.getAccumulatedRotateDeg() * sweepDir;
 
-        if (this.currentTransform.isLocal())
-        {
-            startDeg -= sweepDeg;
-        }
-
         stack.push();
         
-        if (axis == Axis.X) stack.multiply(net.minecraft.util.math.RotationAxis.POSITIVE_Z.rotation(MathUtils.PI / 2F));
-        if (axis == Axis.Z) stack.multiply(net.minecraft.util.math.RotationAxis.POSITIVE_X.rotation(MathUtils.PI / 2F));
+        if (axis == Axis.X) stack.multiply(RotationAxis.POSITIVE_Z.rotation(MathUtils.PI / 2F));
+        if (axis == Axis.Z) stack.multiply(RotationAxis.POSITIVE_X.rotation(MathUtils.PI / 2F));
 
         int color = axis == Axis.X ? Colors.RED : (axis == Axis.Y ? Colors.GREEN : Colors.BLUE);
         float r = Colors.getR(color);
@@ -954,23 +953,14 @@ public class Gizmo
         boolean rotating = editing && activeOp == Op.ROTATE.modeOrdinal;
         Axis activeAxis = rotating ? this.currentTransform.getAxis() : null;
 
-        /* The sphere is translucent and drawn before the bars/cubes, so in
-         * combined it sits as a faint tint behind the move/scale handles. */
-        if (this.hasSphere() && BBSSettings.rotate3dSphere.get() && (active == null || active == Handle.TRACKBALL))
-        {
-            /* Always the base colour — hover is now a screen-space overlay
-             * composited in {@link #renderSphereHighlight}, so the sphere keeps
-             * its own colour and the highlight reads as a glow on top. */
-            int color = BBSSettings.rotate3dSphereColor.get();
-
-            RenderSystem.enableBlend();
-            RenderSystem.defaultBlendFunc();
-            this.drawCachedSphere(stack, this.rotateSphereVbo, Colors.getR(color), Colors.getG(color), Colors.getB(color), Colors.getA(color));
-            RenderSystem.disableBlend();
-        }
+        /* The 3D sphere itself is invisible — it only acts as the trackball grab
+         * area. Hover feedback is a screen-space glow composited in
+         * {@link #renderSphereHighlight}. */
 
         RenderSystem.depthFunc(GL11.GL_ALWAYS);
-        if (!BBSSettings.rotateHideRings.get()) {
+
+        if (!BBSSettings.rotateHideRings.get())
+        {
             if (active == null || active == Handle.ROTATE_Z) this.drawCachedRing(stack, this.rotateRingVbo, Axis.Z, Colors.BLUE);
             if (active == null || active == Handle.ROTATE_X) this.drawCachedRing(stack, this.rotateRingVbo, Axis.X, Colors.RED);
             if (active == null || active == Handle.ROTATE_Y) this.drawCachedRing(stack, this.rotateRingVbo, Axis.Y, Colors.GREEN);
@@ -1103,6 +1093,7 @@ public class Gizmo
         stack.push();
         MatrixStackUtils.scaleBack(stack);
         this.captureRenderMatrix(stack);
+        this.applyBakedRotation(stack);
 
         float distanceScale = this.getAxesDistanceScale(stack);
 
@@ -1117,6 +1108,43 @@ public class Gizmo
     {
         this.lastRenderMatrix.set(stack.peek().getPositionMatrix());
         this.hasLastRenderMatrix = true;
+    }
+
+    /**
+     * Freeze the gizmo orientation at grab time while an axis ring is dragged:
+     * the drawing stack is rewound to {@link #bakedRotationMatrix} (the live
+     * {@link #lastRenderMatrix} is left untouched for pick/projection helpers).
+     * The origin is unchanged by a rotation, so only the orientation is pinned.
+     */
+    private void applyBakedRotation(MatrixStack stack)
+    {
+        if (this.isBakingRotation())
+        {
+            stack.peek().getPositionMatrix().set(this.bakedRotationMatrix);
+        }
+    }
+
+    /**
+     * Snapshot the current render orientation so the ring stays put for the
+     * coming drag. Called when an axis ring rotation begins.
+     */
+    public void bakeRotation()
+    {
+        if (this.hasLastRenderMatrix)
+        {
+            this.bakedRotationMatrix.set(this.lastRenderMatrix);
+            this.hasBakedRotation = true;
+        }
+    }
+
+    private boolean isBakingRotation()
+    {
+        return this.hasBakedRotation
+            && this.currentTransform != null
+            && this.currentTransform.isEditing()
+            && this.currentTransform.getMode() == Op.ROTATE.modeOrdinal
+            && !this.currentTransform.isSphereRotate()
+            && !this.currentTransform.isViewRotate();
     }
 
     private void drawAxes(MatrixStack stack, StencilMap map, float axisSize, float axisOffset)
@@ -1139,7 +1167,8 @@ public class Gizmo
         {
             this.updateVbos();
 
-            if (!BBSSettings.rotateHideRings.get()) {
+            if (!BBSSettings.rotateHideRings.get())
+            {
                 if (active == null || active == Handle.ROTATE_Z) this.drawCachedRing(stack, this.rotateStencilRingVbo, Axis.Z, STENCIL_ROTATE_Z / 255F, 0F, 0F, 1F);
                 if (active == null || active == Handle.ROTATE_X) this.drawCachedRing(stack, this.rotateStencilRingVbo, Axis.X, STENCIL_ROTATE_X / 255F, 0F, 0F, 1F);
                 if (active == null || active == Handle.ROTATE_Y) this.drawCachedRing(stack, this.rotateStencilRingVbo, Axis.Y, STENCIL_ROTATE_Y / 255F, 0F, 0F, 1F);

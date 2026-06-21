@@ -104,6 +104,8 @@ public class BBSSettings {
 	public static ValueBoolean replayListShowPreview;
 	public static ValueBoolean gizmos;
 	public static ValueBoolean transformLocalDefault;
+	public static ValueBoolean poseMirrorEdit;
+	public static ValueBoolean poseAlternateInvert;
 
 	/* Personalization */
 	public static ValueInt selectionHighlightColor;
@@ -727,6 +729,10 @@ public class BBSSettings {
 		snapScale = builder.getFloat("snap_scale", 0.1F, 0.001F, 10F);
 		transformSpace = builder.getInt("space", transformLocalDefault.get() ? 1 : 0, 0, 2);
 		transformSpace.invisible();
+		poseMirrorEdit = builder.getBoolean("pose_mirror_edit", false);
+		poseMirrorEdit.invisible();
+		poseAlternateInvert = builder.getBoolean("pose_alternate_invert", false);
+		poseAlternateInvert.invisible();
 		transformHotkeys3dRay = ray3DForRGS;
 		translateHotkeyOrder = new ValueOrder("translate_hotkey_order", "screen", "x", "y", "z");
 		builder.register(translateHotkeyOrder);

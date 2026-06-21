@@ -20,13 +20,13 @@ import mchorse.bbs_mod.ui.utils.UIUtils;
 import mchorse.bbs_mod.ui.utils.keys.KeyAction;
 import mchorse.bbs_mod.ui.utils.icons.Icons;
 import mchorse.bbs_mod.utils.Axis;
+import mchorse.bbs_mod.utils.Direction;
 import mchorse.bbs_mod.utils.MathUtils;
 import mchorse.bbs_mod.utils.Timer;
 import mchorse.bbs_mod.utils.colors.Colors;
 import mchorse.bbs_mod.utils.pose.Transform;
 import net.minecraft.client.MinecraftClient;
 import org.joml.Matrix3f;
-import org.joml.Matrix4f;
 import org.joml.Quaternionf;
 import org.joml.Vector2f;
 import org.joml.Vector3d;
@@ -35,16 +35,11 @@ import org.lwjgl.glfw.GLFW;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.function.Supplier;
 
 public class UIPropTransform extends UITransform
 {
-    public interface IGizmoRayProvider
-    {
-        public boolean getMouseRay(UIContext context, int mouseX, int mouseY, Vector3d rayOrigin, Vector3f rayDirection);
-        public boolean getGizmoMatrix(Matrix4f matrix);
-    }
-
     private static final double[] CURSOR_X = new double[1];
     private static final double[] CURSOR_Y = new double[1];
 
@@ -56,6 +51,8 @@ public class UIPropTransform extends UITransform
     private static final float TRACKBALL_WHEEL_DEG = 5F;
     /** Factor the modifier keys apply to a gizmo step: Ctrl coarsens, Alt refines. */
     private static final float STEP_MODIFIER = 5F;
+    /** Cursor-speed multiplier for a ray gesture while Shift is held (precision drag). */
+    private static final float FINE_DRAG_FACTOR = 0.1F;
 
     private Transform transform;
     private Runnable preCallback;
@@ -70,10 +67,6 @@ public class UIPropTransform extends UITransform
     private int lastY;
     private Transform cache = new Transform();
     private Timer checker = new Timer(30);
-
-    /** The space the per-instance UI (relative trackpads, field resync) was last
-     *  configured for — the space itself is the shared {@link BBSSettings#transformSpace}. */
-    private TransformSpace uiSpace;
 
     /* Ray-based drag state for translate mode */
     private GizmoDrag drag;
@@ -100,10 +93,9 @@ public class UIPropTransform extends UITransform
     private final Vector3d dragStartHit = new Vector3d();
     private final Vector3f dragStartTranslate = new Vector3f();
 
-    /* Per-mode start state. Translate uses dragStartTranslate above; scale and
-     * rotate get their own snapshots so each mode is self-contained. */
+    /* Per-mode start state. Translate uses dragStartTranslate above; scale gets its own snapshot
+     * so each mode is self-contained. */
     private final Vector3f dragStartScale = new Vector3f();
-    private final Vector3f dragStartRotateDeg = new Vector3f();
     /** World-space direction of the active handle, captured at drag start. */
     private final Vector3f dragAxisDir = new Vector3f();
     /** Axis the rotation composes about, expressed in the bone's parent frame and
@@ -165,7 +157,6 @@ public class UIPropTransform extends UITransform
     private boolean translateScreen;
     private boolean hotkeyMode;
     private Supplier<GizmoDrag> hotkeyDragSupplier;
-    private IGizmoRayProvider gizmoRayProvider;
 
     /* Blender-style numeric input captured while a hotkey-driven G/S/R operation
      * is live. {@link #numericInput} holds the typed digits and decimal point;
@@ -185,6 +176,16 @@ public class UIPropTransform extends UITransform
      *  {@link Axis#Y} = vertical (screen-right axis). */
     private Axis trackballAxis = Axis.X;
 
+    /* Fine-drag (Shift) precision: a virtual cursor that lags the real one,
+     * advancing at {@link #FINE_DRAG_FACTOR} speed while Shift is held, so every
+     * ray gesture slows uniformly without per-mode code. The lag is the
+     * accumulated offset between the two. */
+    private float fineOffsetX;
+    private float fineOffsetY;
+    private int fineLastX;
+    private int fineLastY;
+    private boolean fineHasLast;
+
     private UITransformHandler handler;
 
     /* The spaces bar: one square icon per editing space, the active one carries
@@ -195,10 +196,16 @@ public class UIPropTransform extends UITransform
     private UIIcon spaceWorld;
     private boolean spacesBarBackground;
 
+    /* Right-hand toggles of the spaces bar, only on editors that support it (see
+     * {@link #supportsMirror()}): mirror edit reflects a pose change onto each
+     * bone's left/right counterpart; alternate-invert flips the rotation of every
+     * second selected bone. Both are shared, persisted settings. */
+    private UIIcon mirror;
+    private UIIcon invert;
+
     public UIPropTransform()
     {
         this.handler = new UITransformHandler(this);
-        this.uiSpace = this.getSpace();
 
         this.spaceParent = new UIIcon(Icons.ALL_DIRECTIONS, (b) -> this.setSpace(TransformSpace.PARENT));
         this.spaceParent.tooltip(UIKeys.TRANSFORMS_CONTEXT_SWITCH_GLOBAL);
@@ -211,10 +218,20 @@ public class UIPropTransform extends UITransform
         this.spacesBar.h(UIConstants.CONTROL_HEIGHT).row(0).resize();
         this.spacesBar.add(this.spaceParent, this.spaceLocal, this.spaceWorld);
 
+        if (this.supportsMirror())
+        {
+            this.mirror = new UIIcon(Icons.CONVERT, (b) -> this.toggleMirrorEdit());
+            this.mirror.tooltip(UIKeys.TRANSFORMS_MIRROR_EDIT);
+            this.invert = new UIIcon(Icons.REVERSE, (b) -> this.toggleAlternateInvert());
+            this.invert.tooltip(UIKeys.TRANSFORMS_ALTERNATE_INVERT);
+
+            /* An empty, width-less spacer eats the leftover row width so the
+             * toggles are pushed to the far (right) end of the bar. */
+            this.spacesBar.add(new UIElement(), this.mirror, this.invert);
+        }
+
         this.prepend(this.spacesBar);
         this.h(4 * UIConstants.CONTROL_HEIGHT);
-
-        this.updateLocalUI();
 
         this.noCulling();
     }
@@ -247,7 +264,7 @@ public class UIPropTransform extends UITransform
 
     public void setModel()
     {
-        /* Kept as a compatibility hook for older editor callers. */
+        /* Compatibility hook for older editor callers. */
     }
 
     public UIPropTransform translationScale(float scale)
@@ -256,6 +273,7 @@ public class UIPropTransform extends UITransform
 
         return this;
     }
+
     public UIPropTransform hotkeyDrag(Supplier<GizmoDrag> supplier)
     {
         this.hotkeyDragSupplier = supplier;
@@ -263,18 +281,42 @@ public class UIPropTransform extends UITransform
         return this;
     }
 
-    public void setGizmoRayProvider(IGizmoRayProvider provider)
-    {
-        this.gizmoRayProvider = provider;
-    }
-
-    /** Give the spaces bar a backdrop - for hosts where the panel floats over the preview. */
+    /** Give the spaces bar a backdrop — for hosts where the panel floats over the preview. */
     public UIPropTransform barBackground()
     {
         this.spacesBarBackground = true;
 
         return this;
     }
+
+    /** Whether this editor offers the mirror-edit toggle (pose multi-bone editors do). */
+    protected boolean supportsMirror()
+    {
+        return false;
+    }
+
+    public boolean isMirrorEdit()
+    {
+        return BBSSettings.poseMirrorEdit.get();
+    }
+
+    private void toggleMirrorEdit()
+    {
+        BBSSettings.poseMirrorEdit.set(!BBSSettings.poseMirrorEdit.get());
+        UIUtils.playClick();
+    }
+
+    public boolean isAlternateInvert()
+    {
+        return BBSSettings.poseAlternateInvert.get();
+    }
+
+    private void toggleAlternateInvert()
+    {
+        BBSSettings.poseAlternateInvert.set(!BBSSettings.poseAlternateInvert.get());
+        UIUtils.playClick();
+    }
+
     public boolean isLocal()
     {
         return this.getSpace() == TransformSpace.LOCAL;
@@ -306,40 +348,6 @@ public class UIPropTransform extends UITransform
     private void toggleLocal()
     {
         this.setSpace(this.getSpace().next());
-    }
-
-    private void updateLocalUI()
-    {
-        boolean delta = this.getSpace() != TransformSpace.PARENT;
-
-        this.tx.relative(delta);
-        this.ty.relative(delta);
-        this.tz.relative(delta);
-    }
-
-    /**
-     * In local space the translate trackpads feed deltas, so mid-gesture their
-     * readout is the gesture's own accumulation (start value plus the dragged
-     * amount) and must not be touched — rewriting it would break the delta
-     * anchor. The moment no field is being dragged or typed into, pin them
-     * back to the canonical translate values.
-     */
-    private void syncLocalTranslateFields()
-    {
-        if (this.tx.isDragging() || this.ty.isDragging() || this.tz.isDragging()
-            || this.tx.textbox.isFocused() || this.ty.textbox.isFocused() || this.tz.textbox.isFocused())
-        {
-            return;
-        }
-
-        Vector3f t = this.transform.translate;
-
-        if (Math.abs(this.tx.getValue() - t.x) > 1.0E-6D
-            || Math.abs(this.ty.getValue() - t.y) > 1.0E-6D
-            || Math.abs(this.tz.getValue() - t.z) > 1.0E-6D)
-        {
-            this.fillT(t.x, t.y, t.z);
-        }
     }
 
     /**
@@ -410,13 +418,25 @@ public class UIPropTransform extends UITransform
 
     public UIPropTransform enableHotkeys()
     {
-        IKey category = UIKeys.TRANSFORMS_KEYS_CATEGORY;
-        Supplier<Boolean> active = () -> this.editing;
+        return this.enableHotkeys(() -> true);
+    }
 
-        this.keys().register(Keys.TRANSFORMATIONS_TRANSLATE, () -> this.enableMode(0)).category(category);
-        this.keys().register(Keys.TRANSFORMATIONS_SCALE, () -> this.enableMode(1)).category(category);
-        this.keys().register(Keys.TRANSFORMATIONS_ROTATE, () -> this.enableMode(2)).category(category);
-        this.keys().register(Keys.TRANSFORMATIONS_COMBINED, () -> Gizmo.INSTANCE.toggleCombined()).strict().category(category);
+    /**
+     * Same as {@link #enableHotkeys()}, but every registered hotkey is gated by {@code enabled}. When
+     * it returns {@code false} the keybinds report inactive, so input propagation flows past this
+     * transform to whichever element is checked next &mdash; this is how two transforms that coexist in
+     * the tree (e.g. the body part transform in the sidebar alongside the active form panel's transform)
+     * avoid both grabbing on G/S/R: only the one whose gate is on responds.
+     */
+    public UIPropTransform enableHotkeys(Supplier<Boolean> enabled)
+    {
+        IKey category = UIKeys.TRANSFORMS_KEYS_CATEGORY;
+        Supplier<Boolean> active = () -> enabled.get() && this.editing;
+
+        this.keys().register(Keys.TRANSFORMATIONS_TRANSLATE, () -> this.enableMode(0)).active(enabled).category(category);
+        this.keys().register(Keys.TRANSFORMATIONS_SCALE, () -> this.enableMode(1)).active(enabled).category(category);
+        this.keys().register(Keys.TRANSFORMATIONS_ROTATE, () -> this.enableMode(2)).active(enabled).category(category);
+        this.keys().register(Keys.TRANSFORMATIONS_COMBINED, () -> Gizmo.INSTANCE.toggleCombined()).strict().active(enabled).category(category);
         this.keys().register(Keys.TRANSFORMATIONS_X, () -> this.setEditingAxis(Axis.X)).active(active).category(category);
         this.keys().register(Keys.TRANSFORMATIONS_Y, () -> this.setEditingAxis(Axis.Y)).active(active).category(category);
         this.keys().register(Keys.TRANSFORMATIONS_Z, () -> this.setEditingAxis(Axis.Z)).active(active).category(category);
@@ -424,12 +444,22 @@ public class UIPropTransform extends UITransform
         {
             this.toggleLocal();
             UIUtils.playClick();
-        }).category(category);
+        }).strict().active(enabled).category(category);
+
+        if (this.supportsMirror())
+        {
+            this.keys().register(Keys.TRANSFORMATIONS_MIRROR_EDIT, this::toggleMirrorEdit).active(enabled).category(category);
+        }
 
         return this;
     }
 
     public Transform getTransform()
+    {
+        return this.transform;
+    }
+
+    protected Transform getEditedTransform()
     {
         return this.transform;
     }
@@ -1282,41 +1312,12 @@ public class UIPropTransform extends UITransform
 
         this.accumulatedRotateDeg += angleDeg;
 
-        /* LOCAL and WORLD compose the whole accumulated sweep about the grabbed
-         * ring's parent-frame axis on top of the cached start orientation — the
-         * snap lands on whole degrees of the sweep, since after the
-         * decomposition no single euler channel corresponds to it. */
-        if (this.getSpace() != TransformSpace.PARENT)
-        {
-            this.applyAxisRotation(this.snapGizmoValue(this.accumulatedRotateDeg), this.rotateParentAxis);
-
-            return;
-        }
-
-        float rx = this.dragStartRotateDeg.x;
-        float ry = this.dragStartRotateDeg.y;
-        float rz = this.dragStartRotateDeg.z;
-
-        switch (this.axis)
-        {
-            case X: rx += angleDeg; break;
-            case Y: ry += angleDeg; break;
-            case Z: rz += angleDeg; break;
-        }
-
-        /* Keep the raw accumulation so the drag stays smooth, then snap only the
-         * axis the user is actually turning — the other two carry their start
-         * values and must not be rounded out from under the user. */
-        this.dragStartRotateDeg.set(rx, ry, rz);
-
-        switch (this.axis)
-        {
-            case X: rx = (float) this.snapGizmoValue(rx); break;
-            case Y: ry = (float) this.snapGizmoValue(ry); break;
-            case Z: rz = (float) this.snapGizmoValue(rz); break;
-        }
-
-        this.setR(null, rx, ry, rz);
+        /* Every space composes the whole accumulated sweep about the grabbed ring's parent-frame
+         * axis on top of the cached start orientation — including PARENT, which turns about the
+         * parent frame's fixed axes (the rings as drawn), not the bone's own like LOCAL. The snap
+         * lands on whole degrees of the sweep, since after the decomposition no single euler channel
+         * corresponds to it. */
+        this.applyAxisRotation(this.snapGizmoValue(this.accumulatedRotateDeg), this.rotateParentAxis);
     }
 
     /**
@@ -2024,15 +2025,10 @@ public class UIPropTransform extends UITransform
 
     private void beginRayRotate(int mouseX, int mouseY)
     {
-        boolean composed = this.getSpace() != TransformSpace.PARENT;
-
-        /* PARENT turns the stored euler channel, so it needs the renderer's
-         * actual channel axis (GizmoDrag.computeRotateAxes) — for cubic models
-         * it differs in sign on X/Z from the visible arrows, because the
-         * renderer post-multiplies by Ry(180°) after the bone's own rotation.
-         * LOCAL and WORLD compose about the ring the user actually grabbed, so
-         * there the rendered gizmo axis is the right one by definition. */
-        Vector3f axisDir = (composed ? this.drag.gizmoWorldAxes : this.drag.rotateAxes).getColumn(this.axis.ordinal(), new Vector3f());
+        /* Every space composes the sweep about the ring the user actually grabbed, so the rendered
+         * gizmo axis is the right one by definition — whether the gizmo is drawn in the bone's own
+         * frame (LOCAL), the parent's (PARENT) or world-aligned (WORLD). */
+        Vector3f axisDir = this.drag.gizmoWorldAxes.getColumn(this.axis.ordinal(), new Vector3f());
 
         if (axisDir.lengthSquared() < 1.0E-8F)
         {
@@ -2075,36 +2071,29 @@ public class UIPropTransform extends UITransform
         this.initialDragRingVec.set(this.computeStartRingVec(mouseX, mouseY, axisDir));
         this.accumulatedRotateDeg = 0;
 
-        if (composed)
+        Matrix3f parentInverse = this.computeParentInverse(this.transform.rotate);
+
+        if (parentInverse == null)
         {
-            Matrix3f parentInverse = this.computeParentInverse(this.transform.rotate);
+            this.dragHasStart = false;
 
-            if (parentInverse == null)
-            {
-                this.dragHasStart = false;
-
-                return;
-            }
-
-            parentInverse.transform(axisDir, this.rotateParentAxis);
-
-            if (this.rotateParentAxis.lengthSquared() < 1.0E-8F)
-            {
-                this.dragHasStart = false;
-
-                return;
-            }
-
-            this.rotateParentAxis.normalize();
+            return;
         }
 
-        Vector3f source = this.transform.rotate;
+        parentInverse.transform(axisDir, this.rotateParentAxis);
 
-        this.dragStartRotateDeg.set(
-            MathUtils.toDeg(source.x),
-            MathUtils.toDeg(source.y),
-            MathUtils.toDeg(source.z)
-        );
+        if (this.rotateParentAxis.lengthSquared() < 1.0E-8F)
+        {
+            this.dragHasStart = false;
+
+            return;
+        }
+
+        this.rotateParentAxis.normalize();
+
+        /* Freeze the ring at this orientation so it stays put while we drag,
+         * instead of writhing as the live rotation is recomposed each frame. */
+        Gizmo.INSTANCE.bakeRotation();
 
         this.dragHasStart = true;
     }
@@ -2145,6 +2134,7 @@ public class UIPropTransform extends UITransform
         this.drag = null;
         this.dragHasStart = false;
         this.arcballAnchored = false;
+        this.fineHasLast = false;
         this.clearNumericInput();
         Gizmo.INSTANCE.clearTrackedTransform(this);
 
@@ -2444,6 +2434,10 @@ public class UIPropTransform extends UITransform
         this.lastX = context.mouseX;
         this.lastY = context.mouseY;
 
+        /* The cursor was free to roam while typing; re-anchor the precision
+         * tracking here so the resumed drag doesn't inherit a stale lag. */
+        this.resetFineCursor(context.mouseX, context.mouseY);
+
         if (this.useRayDrag())
         {
             this.beginRayDrag(context.mouseX, context.mouseY);
@@ -2525,27 +2519,24 @@ public class UIPropTransform extends UITransform
 
     private void applyNumericRotate(double value)
     {
-        TransformSpace space = this.getSpace();
-
-        if (space != TransformSpace.PARENT)
+        /* With a live ray anchor every space composes about the grabbed ring's axis (PARENT and
+         * WORLD included — the parent/world fixed axes, not the bone's own). */
+        if (this.useRayDrag() && this.dragHasStart)
         {
-            if (this.useRayDrag() && this.dragHasStart)
-            {
-                this.applyAxisRotation(value, this.rotateParentAxis);
+            this.applyAxisRotation(value, this.rotateParentAxis);
 
-                return;
-            }
-
-            if (space == TransformSpace.LOCAL)
-            {
-                this.applyLocalBodyRotation(value, this.cache.rotate);
-
-                return;
-            }
-
-            /* WORLD without a ray anchor has no world axis in reach; the channel
-             * add below stands in — exact wherever parent == world. */
+            return;
         }
+
+        if (this.getSpace() == TransformSpace.LOCAL)
+        {
+            this.applyLocalBodyRotation(value, this.cache.rotate);
+
+            return;
+        }
+
+        /* PARENT/WORLD without a ray anchor have no axis in reach; the channel add below stands
+         * in — exact wherever parent == world. */
 
         Vector3f source = this.cache.rotate;
 
@@ -2638,35 +2629,6 @@ public class UIPropTransform extends UITransform
         if (axis == Axis.X) rotation.rotateX(rad);
         else if (axis == Axis.Y) rotation.rotateY(rad);
         else rotation.rotateZ(rad);
-    }
-
-    /**
-     * In the delta spaces (LOCAL, WORLD) the translate trackpads feed deltas
-     * ({@link UITrackpad#relative}), which move along the space's axis instead
-     * of setting the channel; PARENT keeps the plain absolute channel edit.
-     */
-    @Override
-    protected void internalSetT(double x, Axis axis)
-    {
-        if (this.getSpace() == TransformSpace.PARENT)
-        {
-            super.internalSetT(x, axis);
-
-            return;
-        }
-
-        if (this.transform == null)
-        {
-            return;
-        }
-
-        Vector3f offset = this.spaceTranslateDir(axis).mul((float) x);
-
-        this.setT(null,
-            this.transform.translate.x + offset.x,
-            this.transform.translate.y + offset.y,
-            this.transform.translate.z + offset.z
-        );
     }
 
     /* Blender-style snapping: every gesture is free by default and snaps to the
@@ -2825,6 +2787,53 @@ public class UIPropTransform extends UITransform
         return label.get();
     }
 
+    /**
+     * Maintain the virtual cursor for the current frame. While Shift is held it
+     * advances at {@link #FINE_DRAG_FACTOR} of the real cursor — the rest of the
+     * motion piles into the lag offset; released, it tracks the cursor 1:1 again
+     * with no jump. Ray gestures read {@link #fineX}/{@link #fineY} so they all
+     * slow uniformly without any per-mode code.
+     */
+    private void updateFineCursor(int mouseX, int mouseY)
+    {
+        if (!this.fineHasLast)
+        {
+            this.resetFineCursor(mouseX, mouseY);
+
+            return;
+        }
+
+        if (Window.isShiftPressed())
+        {
+            float keep = 1F - FINE_DRAG_FACTOR;
+
+            this.fineOffsetX += (mouseX - this.fineLastX) * keep;
+            this.fineOffsetY += (mouseY - this.fineLastY) * keep;
+        }
+
+        this.fineLastX = mouseX;
+        this.fineLastY = mouseY;
+    }
+
+    private void resetFineCursor(int mouseX, int mouseY)
+    {
+        this.fineOffsetX = 0F;
+        this.fineOffsetY = 0F;
+        this.fineLastX = mouseX;
+        this.fineLastY = mouseY;
+        this.fineHasLast = true;
+    }
+
+    private int fineX(int mouseX)
+    {
+        return Math.round(mouseX - this.fineOffsetX);
+    }
+
+    private int fineY(int mouseY)
+    {
+        return Math.round(mouseY - this.fineOffsetY);
+    }
+
     @Override
     public void render(UIContext context)
     {
@@ -2846,12 +2855,18 @@ public class UIPropTransform extends UITransform
             int border = 5;
             int borderPadding = border + 1;
 
+            this.updateFineCursor(context.mouseX, context.mouseY);
+
             if (rawX <= border)
             {
                 Window.moveCursor(w - borderPadding, (int) mc.mouse.getY());
 
                 this.lastX = context.menu.width - (int) (borderPadding / fx);
                 this.checker.mark();
+
+                /* The wrap re-anchors the drag at the teleported position, so the
+                 * virtual cursor resets there too — no lag carries across the seam. */
+                this.resetFineCursor(this.lastX, context.mouseY);
 
                 if (this.useRayDrag()) this.beginRayDrag(this.lastX, context.mouseY);
             }
@@ -2862,11 +2877,13 @@ public class UIPropTransform extends UITransform
                 this.lastX = (int) (borderPadding / fx);
                 this.checker.mark();
 
+                this.resetFineCursor(this.lastX, context.mouseY);
+
                 if (this.useRayDrag()) this.beginRayDrag(this.lastX, context.mouseY);
             }
             else if (this.useRayDrag())
             {
-                this.applyRayDrag(context.mouseX, context.mouseY);
+                this.applyRayDrag(this.fineX(context.mouseX), this.fineY(context.mouseY));
             }
             else
             {
@@ -2874,7 +2891,7 @@ public class UIPropTransform extends UITransform
                 Vector3f vector = this.getValue();
                 boolean all = this.mode == 1 && Window.isCtrlPressed();
                 UITrackpad reference = this.mode == 0 ? this.tx : (this.mode == 1 ? this.sx : this.rx);
-                float factor = (float) reference.getValueModifier();
+                float factor = (float) reference.getValueModifier() * (Window.isShiftPressed() ? FINE_DRAG_FACTOR : 1F);
 
                 if (this.mode == 0)
                 {
@@ -2924,33 +2941,22 @@ public class UIPropTransform extends UITransform
             }
         }
 
-        /* The space is shared between every transform panel: when another one
-         * (or the hotkey) switches it, this panel follows — landing back in
-         * PARENT also pins the delta-drifted fields to the canonical values. */
-        TransformSpace currentSpace = this.getSpace();
-
-        if (currentSpace != this.uiSpace)
-        {
-            if (currentSpace == TransformSpace.PARENT && this.transform != null)
-            {
-                this.fillT(this.transform.translate.x, this.transform.translate.y, this.transform.translate.z);
-            }
-
-            this.uiSpace = currentSpace;
-            this.updateLocalUI();
-        }
-
-        if (currentSpace != TransformSpace.PARENT && this.transform != null)
-        {
-            this.syncLocalTranslateFields();
-        }
-
         if (this.spacesBarBackground)
         {
             this.spacesBar.area.render(context.batcher, Colors.A50);
         }
 
-        UIDashboardPanels.renderHighlight(context.batcher, this.activeSpaceIcon().area);
+        UIDashboardPanels.renderHighlight(context.batcher, this.activeSpaceIcon().area, Direction.BOTTOM);
+
+        if (this.mirror != null && BBSSettings.poseMirrorEdit.get())
+        {
+            UIDashboardPanels.renderHighlight(context.batcher, this.mirror.area, Direction.BOTTOM);
+        }
+
+        if (this.invert != null && BBSSettings.poseAlternateInvert.get())
+        {
+            UIDashboardPanels.renderHighlight(context.batcher, this.invert.area, Direction.BOTTOM);
+        }
 
         super.render(context);
 
@@ -2999,7 +3005,7 @@ public class UIPropTransform extends UITransform
                     val = MathUtils.toDeg(val);
                 }
 
-                String valueLabel = String.format(java.util.Locale.US, "%.2f", val);
+                String valueLabel = String.format(Locale.US, "%.2f", val);
 
                 if (this.axis2 != null)
                 {
@@ -3010,7 +3016,7 @@ public class UIPropTransform extends UITransform
                         val2 = MathUtils.toDeg(val2);
                     }
 
-                    valueLabel += ", " + String.format(java.util.Locale.US, "%.2f", val2);
+                    valueLabel += ", " + String.format(Locale.US, "%.2f", val2);
                 }
 
                 /* While typing, lead with the raw input so the user sees exactly

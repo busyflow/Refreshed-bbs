@@ -84,27 +84,18 @@ public class UIFilmKeyframes extends UIKeyframes
     }
 
     @Override
-    public void renderTickCursor(UIContext context)
+    protected void renderOverlay(UIContext context)
     {
-        /* Drawn between the graph's background-lines pass and its keyframes
-         * pass (see {@link UIKeyframeDopeSheet#render} /
-         * {@link UIKeyframeGraph#render}) so the cursor sits above the
-         * horizontal track bars and value lines but stays behind any actual
-         * keyframe handles. The ruler band is re-painted afterwards in
-         * {@link UIKeyframes#render}, so the slice of the cursor that runs
-         * through the ruler is hidden — leaving the playback head visible
-         * exactly where the user expects (over the keyframe body, with its
-         * label at the bottom of the area). */
-        if (this.editor == null)
+        if (this.editor != null)
         {
-            return;
+            int cx = this.toGraphX(this.getOffset());
+            String label = TimeUtils.formatTime(this.getOffset()) + "/" + TimeUtils.formatTime(this.getDuration());
+
+            context.batcher.clip(this.graphArea, context);
+            UIClips.renderCursor(context, label, this.area, cx - 1);
+            context.batcher.unclip(context);
         }
 
-        int cx = this.toGraphX(this.getOffset());
-        String label = TimeUtils.formatTime(this.getOffset()) + "/" + TimeUtils.formatTime(this.getDuration());
-
-        context.batcher.clip(this.graphArea, context);
-        UIClips.renderCursor(context, label, this.area, cx - 1);
-        context.batcher.unclip(context);
+        super.renderOverlay(context);
     }
 }
