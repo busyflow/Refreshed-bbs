@@ -372,10 +372,9 @@ public class UIReplaysEditor extends UIElement {
         context.batcher.clip(area.x, area.y, area.ex(), rulerBottom, context);
 
         renderRulerAudio(context, keyframes, camera, clipOffset, area, rulerBottom);
+        renderRulerClipGradient(context, keyframes, clipsPanel, clipOffset, area, rulerBottom);
 
         context.batcher.unclip(context);
-
-        renderRulerClipGradient(context, keyframes, clipsPanel, clipOffset, area, rulerBottom);
     }
 
     private static boolean renderRulerAudio(
@@ -465,14 +464,15 @@ public class UIReplaysEditor extends UIElement {
         int color = clipsPanel.clips.getFactory().getData(clip).color;
         int left = Math.max(area.x, x1);
         int right = Math.min(area.ex(), x2);
-        int top = rulerBottom + 1;
-        int bottom = Math.min(area.ey(), top + 64);
+        int top = area.y + 1;
+        int bottom = Math.max(top + 1, rulerBottom - 1);
 
         if (bottom <= top) {
             return;
         }
 
-        context.batcher.gradientVBox(left, top, right, bottom, Colors.setA(color, 0.14F), Colors.setA(color, 0F));
+        context.batcher.gradientVBox(left, top, right, bottom, Colors.setA(color, 0.03F), Colors.setA(color, 0.78F));
+        context.batcher.box(left, Math.max(top, bottom - 2), right, bottom, Colors.setA(color, 0.92F));
     }
 
     public UIReplaysEditor(UIFilmPanel filmPanel) {

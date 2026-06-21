@@ -387,10 +387,6 @@ public class UIKeyframeGraph implements IUIKeyframeGraph
     public void render(UIContext context)
     {
         this.renderGrid(context);
-        /* Playback cursor sits above value lines / time lines but below
-         * the actual curve + keyframe handles — same z-order policy the
-         * dope sheet uses. */
-        this.keyframes.renderTickCursor(context);
         this.renderGraph(context);
     }
 
@@ -399,14 +395,13 @@ public class UIKeyframeGraph implements IUIKeyframeGraph
      */
     protected void renderGrid(UIContext context)
     {
-        boolean showVertical = BBSSettings.keyframeVerticalGrid == null || BBSSettings.keyframeVerticalGrid.get();
-        boolean showHorizontal = BBSSettings.keyframeHorizontalGrid == null || BBSSettings.keyframeHorizontalGrid.get();
-
-        /* Draw horizontal grid (vertical tick lines along time axis) */
+        /* Draw horizontal grid */
         Area area = this.keyframes.area;
         int mult = this.keyframes.getXAxis().getMult();
         int hx = this.keyframes.getDuration() / mult;
         int ht = (int) this.keyframes.fromGraphX(area.x);
+
+        this.keyframes.renderRuler(context);
 
         for (int j = Math.max(ht / mult, 0); j <= hx; j++)
         {
@@ -419,18 +414,11 @@ public class UIKeyframeGraph implements IUIKeyframeGraph
 
             String label = TimeUtils.formatTime(j * mult);
 
-            if (showVertical)
-            {
-                context.batcher.box(x, area.y, x + 1, area.ey(), Colors.setA(Colors.WHITE, 0.25F));
-            }
-
+            context.batcher.box(x, area.y, x + 1, area.ey(), Colors.setA(Colors.WHITE, 0.25F));
             context.batcher.text(label, x + 4, area.y + 4);
         }
 
-        /* Minor tick marks inside the pitch-black ruler band */
-        this.keyframes.renderRulerTicks(context);
-
-        /* Draw vertical grid (horizontal value lines) */
+        /* Draw vertical grid */
         int ty = (int) this.fromGraphY(area.ey());
         int by = (int) this.fromGraphY(area.y - 12);
 
@@ -450,11 +438,7 @@ public class UIKeyframeGraph implements IUIKeyframeGraph
                 continue;
             }
 
-            if (showHorizontal)
-            {
-                context.batcher.box(area.x, y, area.ex(), y + 1, Colors.setA(Colors.WHITE, 0.25F));
-            }
-
+            context.batcher.box(area.x, y, area.ex(), y + 1, Colors.setA(Colors.WHITE, 0.25F));
             context.batcher.text(String.valueOf(min + j * mult), area.x + 4, y + 4);
         }
 
@@ -638,7 +622,15 @@ public class UIKeyframeGraph implements IUIKeyframeGraph
 
         /* Render track bars (horizontal lines) */
         builder.begin(VertexFormat.DrawMode.QUADS, VertexFormats.POSITION_COLOR);
+        this.renderGraphPointShapes(context, builder, matrix, keyframes);
 
+        RenderSystem.enableBlend();
+        RenderSystem.setShader(GameRenderer::getPositionColorProgram);
+        BufferRenderer.drawWithGlobalProgram(builder.end());
+    }
+
+    protected void renderGraphPointShapes(UIContext context, BufferBuilder builder, Matrix4f matrix, List keyframes)
+    {
         /* Draw keyframe handles (outer) */
         int forcedIndex = 0;
 
@@ -673,19 +665,23 @@ public class UIKeyframeGraph implements IUIKeyframeGraph
             }
 
             int kc = frame.getColor() != null ? frame.getColor().getRGBColor() | Colors.A100 : sheet.color;
-            int state = toRemove ? UIKeyframeDopeSheet.STATE_REMOVE
-                : (sheet.selection.has(i) ? UIKeyframeDopeSheet.STATE_SELECTED : (isPointHover ? UIKeyframeDopeSheet.STATE_HOVER : UIKeyframeDopeSheet.STATE_IDLE));
+            int c = (sheet.selection.has(i) || isPointHover ? Colors.WHITE : kc) | Colors.A100;
+
+            if (toRemove)
+            {
+                c = Colors.RED | Colors.A100;
+            }
 
             int offset = toRemove ? 4 : 3;
 
-            UIKeyframeDopeSheet.renderShape(frame, context, builder, matrix, x1, y, offset, state, kc, true);
+            UIKeyframeDopeSheet.renderShape(frame, context, builder, matrix, x1, y, offset, c);
 
             if (frame.getInterpolation().getInterp() == Interpolations.BEZIER)
             {
                 int rx = this.keyframes.toGraphX(frame.getTick() + frame.rx);
                 int ry = this.toGraphY(sheet.channel.getFactory().getY(frame.getValue()) + frame.ry);
 
-                UIKeyframeDopeSheet.renderShape(frame, context, builder, matrix, rx, ry, 3, state, kc, true);
+                UIKeyframeDopeSheet.renderShape(frame, context, builder, matrix, rx, ry, 3, c);
             }
 
             if (prev != null && prev.getInterpolation().getInterp() == Interpolations.BEZIER)
@@ -693,37 +689,31 @@ public class UIKeyframeGraph implements IUIKeyframeGraph
                 int lx = this.keyframes.toGraphX(frame.getTick() - frame.lx);
                 int ly = this.toGraphY(sheet.channel.getFactory().getY(frame.getValue()) + frame.ly);
 
-                UIKeyframeDopeSheet.renderShape(frame, context, builder, matrix, lx, ly, 3, state, kc, true);
+                UIKeyframeDopeSheet.renderShape(frame, context, builder, matrix, lx, ly, 3, c);
             }
         }
 
-        for (int i = 0; i < keyframes.size(); i++)
+        /* Render keyframe handles (inner) */
+        for (int j = 0; j < keyframes.size(); j++)
         {
-            Keyframe frame = (Keyframe) keyframes.get(i);
-            Keyframe prev = i > 0 ? (Keyframe) keyframes.get(i - 1) : null;
-            int x1 = this.keyframes.toGraphX(frame.getTick());
+            Keyframe frame = (Keyframe) keyframes.get(j);
+            Keyframe prev = j > 0 ? (Keyframe) keyframes.get(j - 1) : null;
             int y = this.toGraphY(sheet.channel.getFactory().getY(frame.getValue()));
 
-            boolean isPointHover = this.isNear(this.keyframes.toGraphX(frame.getTick()), y, context.mouseX, context.mouseY);
-            boolean toRemove = Window.isCtrlPressed() && isPointHover;
+            int c = sheet.selection.has(j) ? Colors.ACTIVE : 0;
+            int mx = this.keyframes.toGraphX(frame.getTick());
+            int mc = c | Colors.A100;
+            IKeyframeShapeRenderer shapeResult = UIKeyframeDopeSheet.renderShape(frame, context, builder, matrix, mx, y, 2, mc);
 
-            if (this.keyframes.isSelecting())
-            {
-                isPointHover = isPointHover || this.keyframes.getGrabbingArea(context).isInside(x1, y);
-            }
-
-            int state = toRemove ? UIKeyframeDopeSheet.STATE_REMOVE
-                : (sheet.selection.has(i) ? UIKeyframeDopeSheet.STATE_SELECTED : (isPointHover ? UIKeyframeDopeSheet.STATE_HOVER : UIKeyframeDopeSheet.STATE_IDLE));
-            int offset = toRemove ? 4 : 3;
-
-            UIKeyframeDopeSheet.renderDeferredIdleHollowHole(frame, builder, matrix, x1, y, offset, state);
+            shapeResult.renderKeyframeBackground(context, builder, matrix, mx, y, 2, mc);
 
             if (frame.getInterpolation().getInterp() == Interpolations.BEZIER)
             {
                 int rx = this.keyframes.toGraphX(frame.getTick() + frame.rx);
                 int ry = this.toGraphY(sheet.channel.getFactory().getY(frame.getValue()) + frame.ry);
 
-                UIKeyframeDopeSheet.renderDeferredIdleHollowHole(frame, builder, matrix, rx, ry, 3, state);
+                shapeResult = UIKeyframeDopeSheet.renderShape(frame, context, builder, matrix, rx, ry, 2, c | Colors.A100);
+                shapeResult.renderKeyframeBackground(context, builder, matrix, rx, ry, 2, c | Colors.A100);
             }
 
             if (prev != null && prev.getInterpolation().getInterp() == Interpolations.BEZIER)
@@ -731,13 +721,27 @@ public class UIKeyframeGraph implements IUIKeyframeGraph
                 int lx = this.keyframes.toGraphX(frame.getTick() - frame.lx);
                 int ly = this.toGraphY(sheet.channel.getFactory().getY(frame.getValue()) + frame.ly);
 
-                UIKeyframeDopeSheet.renderDeferredIdleHollowHole(frame, builder, matrix, lx, ly, 3, state);
+                shapeResult = UIKeyframeDopeSheet.renderShape(frame, context, builder, matrix, lx, ly, 2, c | Colors.A100);
+                shapeResult.renderKeyframeBackground(context, builder, matrix, lx, ly, 2, c | Colors.A100);
             }
         }
+    }
 
+    @Override
+    public void renderTopmostKeyframes(UIContext context)
+    {
+        Area area = this.keyframes.graphArea;
+        BufferBuilder builder = Tessellator.getInstance().getBuffer();
+        Matrix4f matrix = context.batcher.getContext().getMatrices().peek().getPositionMatrix();
+        List keyframes = this.sheet.channel.getKeyframes();
+
+        context.batcher.clip(area, context);
+        builder.begin(VertexFormat.DrawMode.QUADS, VertexFormats.POSITION_COLOR);
+        this.renderGraphPointShapes(context, builder, matrix, keyframes);
         RenderSystem.enableBlend();
         RenderSystem.setShader(GameRenderer::getPositionColorProgram);
         BufferRenderer.drawWithGlobalProgram(builder.end());
+        context.batcher.unclip(context);
     }
 
     @Override

@@ -10,7 +10,6 @@ import mchorse.bbs_mod.ui.framework.elements.input.keyframes.UIKeyframeElement;
 import mchorse.bbs_mod.ui.framework.elements.input.keyframes.UIKeyframeGroup;
 import mchorse.bbs_mod.ui.framework.elements.input.keyframes.UIKeyframeSheet;
 import mchorse.bbs_mod.ui.framework.elements.input.keyframes.UIKeyframes;
-import mchorse.bbs_mod.ui.framework.background.UIOrbBackground;
 import mchorse.bbs_mod.ui.framework.elements.input.keyframes.shapes.IKeyframeShapeRenderer;
 import mchorse.bbs_mod.ui.framework.elements.input.keyframes.shapes.KeyframeShapeRenderers;
 import mchorse.bbs_mod.ui.framework.elements.utils.FontRenderer;
@@ -46,15 +45,13 @@ public class UIKeyframeDopeSheet implements IUIKeyframeGraph
 {
     private static final int POSE_TAB_BASE_INDENT = 4;
     private static final int POSE_TAB_DEPTH_STEP = 4;
+    private static final float TRACK_BAR_ALPHA = 0.3F;
 
-    /** Pixel offset (from the row's left edge) of the lock icon's left
-     *  edge — sits just past the 2-px colour bar with a 2-px gap so the
-     *  bar still reads as the track's colour key. */
-    private static final int LOCK_ICON_X_OFFSET = 4;
-    /** Width / hit-target of the lock icon. Matches the 16-px icon atlas
-     *  default; the title text shifts right by this amount plus a 3-px
-     *  gap (see {@link #renderSheetLabel}). */
-    private static final int LOCK_ICON_WIDTH = 16;
+    /** Track-name column layout: left text indent, right padding, right-side icon slot, text/icon gap. */
+    private static final int LABEL_TEXT_LEFT = 5;
+    private static final int LABEL_RIGHT_PAD = 2;
+    private static final int LABEL_ICON_SIZE = 16;
+    private static final int LABEL_TEXT_ICON_GAP = 3;
 
     private UIKeyframes keyframes;
 
@@ -70,106 +67,22 @@ public class UIKeyframeDopeSheet implements IUIKeyframeGraph
     private Scroll dopeSheet;
     private double trackHeight;
 
-    /* Keyframe glyph render states (ported from bbs-keyframe-shapes.html):
-     * idle = channel colour (solid, or outline for hollow shapes), hover =
-     * white, selected = white ring + channel core, remove = solid red. */
-    public static final int STATE_IDLE = 0;
-    public static final int STATE_HOVER = 1;
-    public static final int STATE_SELECTED = 2;
-    public static final int STATE_REMOVE = 3;
-
-    /**
-     * Draw a complete keyframe glyph at ({@code x},{@code y}) for the given
-     * state. {@code size} is the legacy half-size hint (3 normal, 4 remove);
-     * {@code channel} is the keyframe's own colour. The idle/hover/selected
-     * composition matches the HTML concept exactly, so every shape behaves the
-     * same way regardless of which graph view called us.
-     */
-    public static IKeyframeShapeRenderer renderShape(Keyframe frame, UIContext context, BufferBuilder builder, Matrix4f matrix, int x, int y, int size, int state, int channel)
+    public static IKeyframeShapeRenderer renderShape(Keyframe frame, UIContext context, BufferBuilder builder, Matrix4f matrix, int x, int y, int offset, int c)
     {
-        return renderShape(frame, context, builder, matrix, x, y, size, state, channel, false);
-    }
+        KeyframeShape keyframeShape = frame.getShape();
+        IKeyframeShapeRenderer shape = KeyframeShapeRenderers.SHAPES.get(keyframeShape);
 
-    public static IKeyframeShapeRenderer renderShape(Keyframe frame, UIContext context, BufferBuilder builder, Matrix4f matrix, int x, int y, int size, int state, int channel, boolean deferIdleHollowHole)
-    {
-        IKeyframeShapeRenderer shape = KeyframeShapeRenderers.SHAPES.get(frame.getShape());
-
-        if (shape == null)
-        {
-            shape = KeyframeShapeRenderers.SHAPES.get(KeyframeShape.SQUIRCLE);
-        }
-
-        float r = size * 1.4F;
-        float coreR = r * 0.58F;
-        int white = BBSSettings.themedColor(Colors.WHITE) | Colors.A100;
-        int ch = channel | Colors.A100;
-
-        if (state == STATE_REMOVE)
-        {
-            int red = Colors.RED | Colors.A100;
-
-            shape.fill(builder, matrix, x, y, r, red);
-            shape.overlay(builder, matrix, x, y, r, red);
-        }
-        else if (state == STATE_SELECTED)
-        {
-            shape.fill(builder, matrix, x, y, r, white);
-            shape.fill(builder, matrix, x, y, coreR, ch);
-            shape.overlay(builder, matrix, x, y, r, ch);
-        }
-        else if (state == STATE_HOVER)
-        {
-            shape.fill(builder, matrix, x, y, r, white);
-            shape.overlay(builder, matrix, x, y, r, white);
-        }
-        else
-        {
-            if (shape.hollowWhenIdle())
-            {
-                int hole = UIOrbBackground.getBaseColor();
-
-                shape.fill(builder, matrix, x, y, r, ch);
-
-                if (!deferIdleHollowHole)
-                {
-                    shape.fill(builder, matrix, x, y, coreR, hole);
-                }
-            }
-            else
-            {
-                shape.fill(builder, matrix, x, y, r, ch);
-            }
-
-            shape.overlay(builder, matrix, x, y, r, ch);
-        }
+        shape.renderKeyframe(context, builder, matrix, x, y, offset, c);
 
         return shape;
-    }
-
-    public static void renderDeferredIdleHollowHole(Keyframe frame, BufferBuilder builder, Matrix4f matrix, int x, int y, int size, int state)
-    {
-        if (state != STATE_IDLE)
-        {
-            return;
-        }
-
-        IKeyframeShapeRenderer shape = KeyframeShapeRenderers.SHAPES.get(frame.getShape());
-
-        if (shape == null || !shape.hollowWhenIdle())
-        {
-            return;
-        }
-
-        float r = size * 1.4F;
-        int hole = UIOrbBackground.getBaseColor();
-
-        shape.fill(builder, matrix, x, y, r * 0.58F, hole);
     }
 
     public UIKeyframeDopeSheet(UIKeyframes keyframes)
     {
         this.keyframes = keyframes;
         this.dopeSheet = new Scroll(this.keyframes.area);
+        this.dopeSheet.smoothScrolling(() -> !BBSSettings.scrollingDisableSmoothnessInEditors.get());
+        this.dopeSheet.wheelScrollStep(() -> (int) this.trackHeight);
 
         this.setTrackHeight(16);
     }
@@ -182,7 +95,6 @@ public class UIKeyframeDopeSheet implements IUIKeyframeGraph
     public void setTrackHeight(double height)
     {
         this.trackHeight = MathUtils.clamp(height, 8D, 100D);
-        this.dopeSheet.scrollSpeed = (int) this.trackHeight * 2;
         this.updateScrollSize();
 
         this.dopeSheet.clamp();
@@ -391,11 +303,6 @@ public class UIKeyframeDopeSheet implements IUIKeyframeGraph
         return expandedIds;
     }
 
-    /**
-     * Read-only view of every pose tab parent (i.e. every sheet that has child
-     * bone sheets nested under it). Used by callers that want to bulk-expand
-     * or bulk-collapse pose tabs without depending on internal state.
-     */
     public Set<UIKeyframeSheet> getPoseTabParents()
     {
         return Collections.unmodifiableSet(this.poseTabParents);
@@ -494,18 +401,7 @@ public class UIKeyframeDopeSheet implements IUIKeyframeGraph
     {
         for (UIKeyframeSheet sheet : this.getInteractiveSheets())
         {
-            if (sheet.locked)
-            {
-                continue;
-            }
-
-            /* Capture ticks before the primary removal so sibling channels
-             * (other multi-selected replays) can delete their keyframes at
-             * the same ticks — no-op when this sheet has no siblings. */
-            java.util.List<Float> ticks = sheet.snapshotSelectedTicks();
-
             sheet.selection.removeSelected();
-            sheet.mirrorRemoveFromSiblings(ticks);
         }
 
         this.pickKeyframe(null);
@@ -743,37 +639,6 @@ public class UIKeyframeDopeSheet implements IUIKeyframeGraph
 
                 if (context.mouseY >= y && context.mouseY < y + this.trackHeight)
                 {
-                    /* Lock icon: toggle and consume the click before any
-                     * pose-tab arrow or add-keyframe fallback fires. The
-                     * hit zone is the icon's exact pixel rect (left edge
-                     * of the row, vertically over the full track height
-                     * for a generous click target). */
-                    if (this.isLockIconHit(context, y))
-                    {
-                        sheet.locked = !sheet.locked;
-                        /* Mirror the toggle onto the underlying data
-                         * channel so the recorder (which doesn't see the
-                         * UI sheet) skips writes to this channel during
-                         * a re-record, and so an editor rebuild can
-                         * restore the lock from the channel side. */
-                        sheet.channel.locked = sheet.locked;
-                        /* Propagate the lock to the same channel on every
-                         * other selected replay so multi-select lock
-                         * toggling matches the existing multi-select edit
-                         * mirroring behavior. Resolver returns an empty
-                         * list in single-select mode, so the single-replay
-                         * path is untouched. Siblings whose factory
-                         * doesn't match are already filtered by the
-                         * resolver, so this can't lock a wrong-type
-                         * channel. */
-                        for (mchorse.bbs_mod.utils.keyframes.KeyframeChannel sibling : sheet.getSiblings())
-                        {
-                            sibling.locked = sheet.locked;
-                        }
-
-                        return true;
-                    }
-
                     if (this.isPoseTabParent(sheet) && this.isPoseTabArrowHit(context, y, labelWidth))
                     {
                         this.togglePoseTab(sheet);
@@ -867,39 +732,10 @@ public class UIKeyframeDopeSheet implements IUIKeyframeGraph
     @Override
     public void render(UIContext context)
     {
-        this.renderLaneBands(context);
-        this.renderGraph(context, false);
         this.renderGrid(context);
+        this.renderGraph(context);
         this.renderTimelineGrid(context);
-        this.keyframes.renderTickCursor(context);
-        this.renderPreviewOverlay(context);
-        this.renderGraph(context, true);
-    }
-
-    private void renderLaneBands(UIContext context)
-    {
-        Area area = this.keyframes.graphArea;
-        int th = Math.max(1, (int) this.trackHeight);
-        int top = this.getDopeSheetY();
-        int first = top + Math.max(0, (area.y - top + th - 1) / th) * th;
-        int row = Math.max(0, (first - top) / th);
-        int timelineBottom = TimelineRulerRenderer.getTimelineBottom(area);
-
-        context.batcher.clip(area.x, timelineBottom, area.ex(), area.ey(), context);
-
-        for (int y = first; y < area.ey(); y += th, row++)
-        {
-            int surface = row % 2 == 0 ? BBSSettings.deepSurface() : BBSSettings.baseSurface();
-            int y1 = Math.max(y, timelineBottom);
-            int y2 = Math.min(y + th, area.ey());
-
-            if (y1 < y2)
-            {
-                context.batcher.box(area.x, y1, area.ex(), y2, surface);
-            }
-        }
-
-        context.batcher.unclip(context);
+        this.renderPreviewHints(context);
     }
 
     /**
@@ -944,16 +780,10 @@ public class UIKeyframeDopeSheet implements IUIKeyframeGraph
             TimeUtils::formatTime,
             this.keyframes::renderRuler
         );
+
     }
 
-    /**
-     * Render the flashing "ghost" keyframe overlay that previews where a new
-     * keyframe will be inserted (Ctrl held) or where selected keyframes will
-     * be duplicated/stacked (Alt held, or while stacking). Drawn as its own
-     * pass so it can sit above the horizontal/vertical grid lines but below
-     * the actual keyframe handles.
-     */
-    protected void renderPreviewOverlay(UIContext context)
+    private void renderPreviewHints(UIContext context)
     {
         Area area = this.keyframes.graphArea;
 
@@ -1017,7 +847,7 @@ public class UIKeyframeDopeSheet implements IUIKeyframeGraph
                     tick = Math.round(tick);
                 }
 
-                this.renderPreviewKeyframe(context, sheet, tick, BBSSettings.themedColor(Colors.WHITE));
+                this.renderPreviewKeyframe(context, sheet, tick, Colors.WHITE);
             }
         }
         else if (Window.isAltPressed() && !Window.isShiftPressed())
@@ -1086,61 +916,60 @@ public class UIKeyframeDopeSheet implements IUIKeyframeGraph
         int x = this.keyframes.toGraphX(tick);
         int y = this.getDopeSheetY(sheet) + (int) this.trackHeight / 2;
         float a = (float) Math.sin(context.getTickTransition() / 2D) * 0.1F + 0.5F;
-        int c = Colors.setA(color, a);
+        int r = 4;
 
-        /* Draw the flashing ghost as the default keyframe glyph (squircle) so
-         * the insertion preview reads as a real keyframe instead of a plain
-         * square. Matches the sizing used by renderShape for an idle keyframe
-         * (size 3 -> r = 3 * 1.4). */
-        IKeyframeShapeRenderer shape = KeyframeShapeRenderers.SHAPES.get(KeyframeShape.SQUIRCLE);
-        float r = 3 * 1.4F;
-
-        BufferBuilder builder = Tessellator.getInstance().getBuffer();
-        Matrix4f matrix = context.batcher.getContext().getMatrices().peek().getPositionMatrix();
-
-        builder.begin(VertexFormat.DrawMode.QUADS, VertexFormats.POSITION_COLOR);
-        shape.fill(builder, matrix, x, y, r, c);
-        shape.overlay(builder, matrix, x, y, r, c);
-
-        RenderSystem.enableBlend();
-        RenderSystem.defaultBlendFunc();
-        RenderSystem.setShader(GameRenderer::getPositionColorProgram);
-        BufferRenderer.drawWithGlobalProgram(builder.end());
+        context.batcher.box(x - r, y - r, x + r, y + r, Colors.setA(color, a));
     }
 
     /**
-     * Render the graph.
-     *
-     * @param handlesPhase when {@code false}, only the bottom-layer track decorations
-     *                     (horizontal bars, same-value bars, proximity warnings) are
-     *                     drawn. When {@code true}, only the foreground keyframe
-     *                     handles and their duration markers are drawn. Splitting the
-     *                     render lets the Ctrl/Alt/stacking preview overlay sit
-     *                     between the two layers — above the horizontal lines but
-     *                     below the keyframes themselves.
+     * Render the graph
      */
     @SuppressWarnings({"rawtypes", "IntegerDivisionInFloatingPointContext"})
-    protected void renderGraph(UIContext context, boolean handlesPhase)
+    protected void renderGraph(UIContext context)
     {
         if (this.elements.isEmpty())
         {
             return;
         }
 
-        /* Only the bars pass needs to refresh the scroll/layout cache; the
-         * handles pass reuses what was computed moments earlier. */
-        if (!handlesPhase)
-        {
-            this.updateScrollSize();
-        }
+        this.updateScrollSize();
 
         Area area = this.keyframes.graphArea;
+        int rulerBottom = TimelineRulerRenderer.getRulerBottom(area);
         BufferBuilder builder = Tessellator.getInstance().getBuffer();
         Matrix4f matrix = context.batcher.getContext().getMatrices().peek().getPositionMatrix();
 
-        context.batcher.clip(area, context);
-        this.renderElements(context, builder, matrix, area, this.elements, 0, this.getDopeSheetY(), handlesPhase);
+        context.batcher.clip(area.x, rulerBottom, area.ex(), area.ey(), context);
+        this.renderElements(context, builder, matrix, area, this.elements, 0, this.getDopeSheetY());
+        this.renderOutOfRangeShading(context, builder, matrix, area);
         context.batcher.unclip(context);
+    }
+
+    private void renderOutOfRangeShading(UIContext context, BufferBuilder builder, Matrix4f matrix, Area area)
+    {
+        int timelineBottom = TimelineRulerRenderer.getTimelineBottom(area);
+        int contentY = Math.min(area.ey(), timelineBottom + 1);
+
+        if (contentY >= area.ey())
+        {
+            return;
+        }
+
+        int startX = this.keyframes.toGraphX(0);
+        if (startX > area.x)
+        {
+            int leftEx = Math.min(startX, area.ex());
+
+            context.batcher.box(area.x, contentY, leftEx, area.ey(), BBSSettings.chromeSurface());
+        }
+
+        int endX = this.keyframes.toGraphX(this.keyframes.getDuration());
+        if (endX < area.ex())
+        {
+            int rightX = Math.max(endX, area.x);
+
+            context.batcher.box(rightX, contentY, area.ex(), area.ey(), BBSSettings.chromeSurface());
+        }
     }
 
     private void renderLabels(UIContext context, BufferBuilder builder, Matrix4f matrix, List<UIKeyframeElement> elements, int offset, int y)
@@ -1149,12 +978,7 @@ public class UIKeyframeDopeSheet implements IUIKeyframeGraph
         int w = this.keyframes.getLabelWidth();
 
         /* Render background */
-        if (UIOrbBackground.isFlat())
-        {
-            context.batcher.flatBox(area.x, area.y, area.x + w, area.ey(), UIOrbBackground.getFlatColor(0xff));
-        }
-
-        context.batcher.box(area.x + w - 1, area.y, area.x + w, area.ey(), Colors.A12);
+        context.batcher.box(area.x + w - 1, area.y, area.x + w, area.ey(), BBSSettings.dividerColor());
 
         context.batcher.clip(area.x, area.y, area.x + w, area.ey(), context);
 
@@ -1199,20 +1023,19 @@ public class UIKeyframeDopeSheet implements IUIKeyframeGraph
 
         if (hover)
         {
-            context.batcher.box(lx, y, lx + w, y + (int) this.trackHeight, Colors.setA(group.color, 0.18F));
+            context.batcher.gradientHBox(lx, y, lx + w, y + (int) this.trackHeight, Colors.setA(group.color, 0.2F), Colors.setA(group.color, 0.04F));
         }
 
-        context.batcher.box(lx, y, lx + 2, y + (int) this.trackHeight, group.color | Colors.A100);
+        context.batcher.box(lx, y, lx + 3, y + (int) this.trackHeight, group.color | Colors.A100);
 
+        int arrowX = lx + w - LABEL_RIGHT_PAD - LABEL_ICON_SIZE;
         FontRenderer font = context.batcher.getFont();
-        String label = group.title.get();
         int textColor = hover ? Colors.WHITE : Colors.setA(Colors.WHITE, 0.75F);
-        context.batcher.textShadow(label, lx + 5 + offset, my - font.getHeight() / 2, textColor);
+        int textX = lx + LABEL_TEXT_LEFT + offset;
+        String label = font.limitToWidth(group.title.get(), Math.max(0, arrowX - LABEL_TEXT_ICON_GAP - textX));
 
-        /* Render toggle */
-        int ty = my - 8;
-
-        context.batcher.icon(group.collapsed ? Icons.ARROW_RIGHT : Icons.ARROW_DOWN, lx + w - 16, ty);
+        context.batcher.textShadow(label, textX, my - font.getHeight() / 2, textColor);
+        context.batcher.icon(group.collapsed ? Icons.ARROW_RIGHT : Icons.ARROW_DOWN, arrowX, my - 8);
     }
 
     private void renderSheetLabel(UIContext context, BufferBuilder builder, Matrix4f matrix, Area area, UIKeyframeSheet sheet, int offset, int y, int w)
@@ -1229,47 +1052,33 @@ public class UIKeyframeDopeSheet implements IUIKeyframeGraph
 
         if (hover)
         {
-            context.batcher.box(lx, y, lx + w, y + (int) this.trackHeight, Colors.setA(sheet.color, 0.18F));
+            context.batcher.gradientHBox(lx, y, lx + w, y + (int) this.trackHeight, Colors.setA(sheet.color, 0.2F), Colors.setA(sheet.color, 0.04F));
         }
 
         context.batcher.box(lx, y, lx + 2, y + (int) this.trackHeight, sheet.color | Colors.A100);
 
-        /* Lock toggle on the left edge — Premiere-style. The icon hitbox
-         * sits between the colour bar and the title text. Always shown so
-         * the user can lock any row at a glance; LOCKED glyph stays full
-         * brightness, UNLOCKED glyph is faded so the icon doesn't fight
-         * the title for attention while a row is editable. Procedurally
-         * drawn instead of sampled from the 16×16 icon atlas so it stays
-         * crisp at any zoom / DPI and avoids the blurry / aliased look of
-         * the pre-baked sprite. */
-        if (this.trackHeight >= 12D)
-        {
-            int lockX = lx + LOCK_ICON_X_OFFSET;
-            int lockY = my - 7;
-            int lockColor = sheet.locked ? Colors.WHITE : Colors.setA(Colors.WHITE, 0.35F);
+        boolean poseTab = this.isPoseTabParent(sheet);
+        Icon icon = poseTab
+            ? (this.expandedPoseTabs.contains(sheet) ? Icons.ARROW_DOWN : Icons.ARROW_RIGHT)
+            : sheet.getIcon();
+        boolean hasIcon = icon != null && this.trackHeight >= 12D;
 
-            renderLockGlyph(context, lockX, lockY, sheet.locked, lockColor);
-        }
-
+        int iconX = lx + w - LABEL_RIGHT_PAD - LABEL_ICON_SIZE;
         FontRenderer font = context.batcher.getFont();
         int textColor = hover ? Colors.WHITE : Colors.setA(Colors.WHITE, 0.75F);
-        int textOffset = offset + this.getSheetIndent(sheet);
-        context.batcher.textShadow(sheet.title.get(), lx + LOCK_ICON_X_OFFSET + LOCK_ICON_WIDTH + 3 + textOffset, my - font.getHeight() / 2, textColor);
+        int textX = lx + LABEL_TEXT_LEFT + offset + this.getSheetIndent(sheet);
+        int textRight = hasIcon ? iconX - LABEL_TEXT_ICON_GAP : lx + w - LABEL_RIGHT_PAD;
+        String title = font.limitToWidth(sheet.title.get(), Math.max(0, textRight - textX));
 
-        if (this.isPoseTabParent(sheet) && this.trackHeight >= 12D)
+        context.batcher.textShadow(title, textX, my - font.getHeight() / 2, textColor);
+
+        if (hasIcon)
         {
-            context.batcher.icon(this.expandedPoseTabs.contains(sheet) ? Icons.ARROW_DOWN : Icons.ARROW_RIGHT, lx + w - 16, my - 8);
-        }
-
-        Icon icon = sheet.getIcon();
-
-        if (icon != null && this.trackHeight >= 12D && !this.isPoseTabParent(sheet))
-        {
-            context.batcher.icon(icon, lx + w - 16, my - icon.h / 2);
+            context.batcher.icon(icon, iconX, my - icon.h / 2);
         }
     }
 
-    private int renderElements(UIContext context, BufferBuilder builder, Matrix4f matrix, Area area, List<UIKeyframeElement> elements, int offset, int y, boolean handlesPhase)
+    private int renderElements(UIContext context, BufferBuilder builder, Matrix4f matrix, Area area, List<UIKeyframeElement> elements, int offset, int y)
     {
         for (UIKeyframeElement element : elements)
         {
@@ -1277,46 +1086,64 @@ public class UIKeyframeDopeSheet implements IUIKeyframeGraph
             {
                 if (this.isVisible(sheet))
                 {
-                    this.renderSheet(context, builder, matrix, area, sheet, offset, y, handlesPhase);
+                    this.renderSheet(context, builder, matrix, area, sheet, offset, y);
                 }
             }
             else if (element instanceof UIKeyframeGroup group)
             {
-                this.renderGroup(context, builder, matrix, area, group, offset, y, handlesPhase);
+                this.renderGroup(context, builder, matrix, area, group, offset, y);
             }
 
             y += this.getElementHeight(element);
 
             if (element instanceof UIKeyframeGroup group && !group.collapsed)
             {
-                y = this.renderElements(context, builder, matrix, area, group.children, offset + 10, y, handlesPhase);
+                y = this.renderElements(context, builder, matrix, area, group.children, offset + 10, y);
             }
         }
 
         return y;
     }
 
-    private void renderGroup(UIContext context, BufferBuilder builder, Matrix4f matrix, Area area, UIKeyframeGroup group, int offset, int y, boolean handlesPhase)
+    private int getTrackGap()
     {
-        if (handlesPhase)
-        {
-            return;
-        }
+        return 0;
+    }
 
+    private int getTrackBodyY(int y)
+    {
+        return y + this.getTrackGap();
+    }
+
+    private int getTrackBodyHeight()
+    {
+        int gap = this.getTrackGap();
+
+        return Math.max(2, (int) this.trackHeight - gap * 2);
+    }
+
+    private void renderGroup(UIContext context, BufferBuilder builder, Matrix4f matrix, Area area, UIKeyframeGroup group, int offset, int y)
+    {
         if (y + this.trackHeight < area.y || y > area.ey())
         {
             return;
         }
 
         boolean hover = area.isInside(context) && context.mouseY >= y && context.mouseY < y + this.trackHeight;
+        int by = this.getTrackBodyY(y);
+        int bh = this.getTrackBodyHeight();
+        int row = Math.max(0, (y - TimelineRulerRenderer.getTimelineBottom(area)) / Math.max(1, (int) this.trackHeight));
+        int surface = row % 2 == 0 ? BBSSettings.deepSurface() : BBSSettings.baseSurface();
+
+        context.batcher.box(area.x, by, area.ex(), by + bh, surface);
 
         if (hover)
         {
-            context.batcher.box(area.x, y, area.ex(), y + (int) this.trackHeight, BBSSettings.color(BBSSettings.raisedSurface(), Colors.A25));
+            context.batcher.box(area.x, by, area.ex(), by + bh, BBSSettings.color(BBSSettings.raisedSurface(), Colors.A25));
         }
     }
 
-    private void renderSheet(UIContext context, BufferBuilder builder, Matrix4f matrix, Area area, UIKeyframeSheet sheet, int offset, int y, boolean handlesPhase)
+    private void renderSheet(UIContext context, BufferBuilder builder, Matrix4f matrix, Area area, UIKeyframeSheet sheet, int offset, int y)
     {
         if (!this.isVisible(sheet))
         {
@@ -1332,110 +1159,107 @@ public class UIKeyframeDopeSheet implements IUIKeyframeGraph
 
         boolean hover = area.isInside(context) && context.mouseY >= y && context.mouseY < y + this.trackHeight;
         int my = y + (int) this.trackHeight / 2;
+        int by = this.getTrackBodyY(y);
+        int bh = this.getTrackBodyHeight();
+        int row = 0;
+        Integer sheetY = this.sheetYCache.get(sheet);
+
+        if (sheetY != null)
+        {
+            row = sheetY / Math.max(1, (int) this.trackHeight);
+        }
+
         int trackWidth = BBSSettings.editorTrackWidth.get();
 
-        /* Each phase opens its own builder pass so the previous phase has
-         * already been flushed to the GPU — this is what lets the Ctrl
-         * preview overlay (drawn between the two passes) appear above the
-         * horizontal bars while keyframe handles still draw above the
-         * preview. */
+        int surface = row % 2 == 0 ? BBSSettings.deepSurface() : BBSSettings.baseSurface();
+
+        context.batcher.box(area.x, by, area.ex(), by + bh, surface);
+
+        if (hover)
+        {
+            context.batcher.box(area.x, by, area.ex(), by + bh, BBSSettings.color(BBSSettings.raisedSurface(), Colors.A25));
+        }
+
         builder.begin(VertexFormat.DrawMode.QUADS, VertexFormats.POSITION_COLOR);
 
-        if (!handlesPhase)
+        /* Render bars indicating same values */
+        for (int j = 1; j < keyframes.size(); j++)
         {
-            /* ---- BARS PASS ---- */
+            Keyframe previous = (Keyframe) keyframes.get(j - 1);
+            Keyframe frame = (Keyframe) keyframes.get(j);
+            int c = Colors.setA(sheet.color, TRACK_BAR_ALPHA);
+            int xx = this.keyframes.toGraphX(previous.getTick());
+            int xxx = this.keyframes.toGraphX(frame.getTick());
 
-            /* Render bars indicating same values + proximity warnings */
-            for (int j = 1; j < keyframes.size(); j++)
+            if (previous.getFactory().compare(previous.getValue(), frame.getValue()))
             {
-                Keyframe previous = (Keyframe) keyframes.get(j - 1);
-                Keyframe frame = (Keyframe) keyframes.get(j);
-                int xx = this.keyframes.toGraphX(previous.getTick());
-                int xxx = this.keyframes.toGraphX(frame.getTick());
+                int w = trackWidth + 2;
 
-                if (previous.getFactory().compare(previous.getValue(), frame.getValue()))
-                {
-                    /* Connecting bar between two equal-valued keyframes, drawn
-                     * in the keyframe's own colour (falling back to the track
-                     * colour). This is a value cue, not a grid line, so it
-                     * shows regardless of the horizontal-grid toggle. */
-                    int barColor = previous.getColor() != null ? previous.getColor().getRGBColor() : sheet.color;
-                    int sameValueColor = (barColor & 0x00ffffff) | Colors.A25;
-                    int w = trackWidth + 2;
+                context.batcher.fillRect(builder, matrix, xx, my - w / 2, this.keyframes.toGraphX(frame.getTick()) - xx, w, c, c, c, c);
+            }
 
-                    context.batcher.fillRect(builder, matrix, xx, my - w / 2, this.keyframes.toGraphX(frame.getTick()) - xx, w, sameValueColor, sameValueColor, sameValueColor, sameValueColor);
-                }
+            if (Math.abs(xxx - xx) < 5)
+            {
+                c = Colors.setA(sheet.color, 0.5F);
 
-                if (Math.abs(xxx - xx) < 5)
-                {
-                    int proximityColor = Colors.YELLOW | Colors.A50;
-
-                    context.batcher.fillRect(builder, matrix, xx - 2, my + trackWidth / 2 + 4, xxx - xx + 4, 2, proximityColor, proximityColor, proximityColor, proximityColor);
-                }
+                context.batcher.fillRect(builder, matrix, xx - 2, my + trackWidth / 2 + 4, xxx - xx + 4, 2, c, c, c, c);
             }
         }
-        else
+
+        /* Draw keyframe handles (outer) */
+        int forcedIndex = 0;
+
+        for (int j = 0; j < keyframes.size(); j++)
         {
-            /* ---- HANDLES PASS ---- */
+            Keyframe frame = (Keyframe) keyframes.get(j);
+            float tick = frame.getTick();
+            int x1 = this.keyframes.toGraphX(tick);
+            int x2 = this.keyframes.toGraphX(tick + frame.getDuration());
 
-            /* Draw keyframe handles (outer) + custom duration markers */
-            int forcedIndex = 0;
-
-            for (int j = 0; j < keyframes.size(); j++)
+            /* Render custom duration markers */
+            if (x1 != x2)
             {
-                Keyframe frame = (Keyframe) keyframes.get(j);
-                float tick = frame.getTick();
-                int x1 = this.keyframes.toGraphX(tick);
-                int x2 = this.keyframes.toGraphX(tick + frame.getDuration());
+                int y1 = my - 8 + (forcedIndex % 2 == 1 ? -4 : 0);
+                int color = sheet.selection.has(j) ? Colors.WHITE :  Colors.setA(Colors.mulRGB(sheet.color, 0.9F), 0.75F);
 
-                /* Render custom duration markers */
-                if (x1 != x2)
-                {
-                    int y1 = my - 8 + (forcedIndex % 2 == 1 ? -4 : 0);
-                    int color = sheet.selection.has(j) ? BBSSettings.themedColor(Colors.WHITE) :  Colors.setA(Colors.mulRGB(sheet.color, 0.9F), 0.75F);
+                context.batcher.fillRect(builder, matrix, x1, y1 - 2, 1, 5, color, color, color, color);
+                context.batcher.fillRect(builder, matrix, x2, y1 - 2, 1, 5, color, color, color, color);
+                context.batcher.fillRect(builder, matrix, x1 + 1, y1, x2 - x1, 1, color, color, color, color);
 
-                    context.batcher.fillRect(builder, matrix, x1, y1 - 2, 1, 5, color, color, color, color);
-                    context.batcher.fillRect(builder, matrix, x2, y1 - 2, 1, 5, color, color, color, color);
-                    context.batcher.fillRect(builder, matrix, x1 + 1, y1, x2 - x1, 1, color, color, color, color);
-
-                    forcedIndex += 1;
-                }
-
-                boolean isPointHover = this.isNear(this.keyframes.toGraphX(frame.getTick()), my, context.mouseX, context.mouseY, Window.isAltPressed() && Window.isShiftPressed());
-                boolean toRemove = Window.isCtrlPressed() && isPointHover;
-
-                if (this.keyframes.isSelecting())
-                {
-                    isPointHover = isPointHover || this.keyframes.getGrabbingArea(context).isInside(x1, my);
-                }
-
-                int kc = frame.getColor() != null ? frame.getColor().getRGBColor() | Colors.A100 : sheet.color;
-                int state = toRemove ? STATE_REMOVE
-                    : (sheet.selection.has(j) ? STATE_SELECTED : (isPointHover ? STATE_HOVER : STATE_IDLE));
-                int pointOffset = toRemove ? 4 : 3;
-
-                renderShape(frame, context, builder, matrix, x1, my, pointOffset, state, kc, true);
+                forcedIndex += 1;
             }
 
-            for (int j = 0; j < keyframes.size(); j++)
+            boolean isPointHover = this.isNear(this.keyframes.toGraphX(frame.getTick()), my, context.mouseX, context.mouseY, Window.isAltPressed() && Window.isShiftPressed());
+            boolean toRemove = Window.isCtrlPressed() && isPointHover;
+
+            if (this.keyframes.isSelecting())
             {
-                Keyframe frame = (Keyframe) keyframes.get(j);
-                int x1 = this.keyframes.toGraphX(frame.getTick());
-
-                boolean isPointHover = this.isNear(this.keyframes.toGraphX(frame.getTick()), my, context.mouseX, context.mouseY, Window.isAltPressed() && Window.isShiftPressed());
-                boolean toRemove = Window.isCtrlPressed() && isPointHover;
-
-                if (this.keyframes.isSelecting())
-                {
-                    isPointHover = isPointHover || this.keyframes.getGrabbingArea(context).isInside(x1, my);
-                }
-
-                int state = toRemove ? STATE_REMOVE
-                    : (sheet.selection.has(j) ? STATE_SELECTED : (isPointHover ? STATE_HOVER : STATE_IDLE));
-                int pointOffset = toRemove ? 4 : 3;
-
-                renderDeferredIdleHollowHole(frame, builder, matrix, x1, my, pointOffset, state);
+                isPointHover = isPointHover || this.keyframes.getGrabbingArea(context).isInside(x1, my);
             }
+
+            int kc = frame.getColor() != null ? frame.getColor().getRGBColor() | Colors.A100 : sheet.color;
+            int c = (sheet.selection.has(j) || isPointHover ? Colors.WHITE : kc) | Colors.A100;
+
+            if (toRemove)
+            {
+                c = Colors.RED | Colors.A100;
+            }
+
+            int pointOffset = toRemove ? 4 : 3;
+
+            renderShape(frame, context, builder, matrix, x1, my, pointOffset, c);
+        }
+
+        /* Render keyframe handles (inner) */
+        for (int j = 0; j < keyframes.size(); j++)
+        {
+            Keyframe frame = (Keyframe) keyframes.get(j);
+            int c = sheet.selection.has(j) ? Colors.ACTIVE : 0;
+            int mx = this.keyframes.toGraphX(frame.getTick());
+            int mc = c | Colors.A100;
+            IKeyframeShapeRenderer shapeResult = renderShape(frame, context, builder, matrix, mx, my, 2, mc);
+
+            shapeResult.renderKeyframeBackground(context, builder, matrix, mx, my, 2, mc);
         }
 
         RenderSystem.enableBlend();
@@ -1443,108 +1267,115 @@ public class UIKeyframeDopeSheet implements IUIKeyframeGraph
         BufferRenderer.drawWithGlobalProgram(builder.end());
     }
 
-    /**
-     * Procedural padlock glyph drawn into a 16×16 cell at ({@code x},
-     * {@code y}). Built from box primitives (no sprite atlas) so it
-     * renders crisp at any UI scale and avoids the resampling fuzz of
-     * the {@code icons.png} pre-baked sprite.
-     *
-     * <p>Layout (pixels relative to the cell origin):
-     * <pre>
-     *  . . . . s s s s s s . . . . . .    row 1   shackle top
-     *  . . . s . . . . . . s . . . . .    row 2   shackle sides
-     *  . . . s . . . . . . s . . . . .    row 3
-     *  . . . s . . . . . . s . . . . .    row 4
-     *  . . . s . . . . . . s . . . . .    row 5
-     *  . . b b b b b b b b b b . . . .    row 6   body top
-     *  . . b b b b b b b b b b . . . .    row 7
-     *  . . b b b b k k b b b b . . . .    row 8   keyhole row
-     *  . . b b b b k k b b b b . . . .    row 9
-     *  . . b b b b b b b b b b . . . .    row 10
-     *  . . b b b b b b b b b b . . . .    row 11
-     *  . . . . . . . . . . . . . . . .    row 12
-     * </pre>
-     *
-     * <p>The unlocked variant breaks the right side of the shackle so
-     * it reads as a tilted-open U, matching the iOS / Material lock-open
-     * affordance. The keyhole is a 1-px square inside the body, painted
-     * by inverting alpha so it reads as a hollow on any tint.
-     */
-    private static void renderLockGlyph(UIContext context, int x, int y, boolean locked, int color)
+    private void renderSheetKeyframeShapes(UIContext context, BufferBuilder builder, Matrix4f matrix, Area area, UIKeyframeSheet sheet, int y)
     {
-        /* Shackle (stroke-style ring above the body). 1-px lines stacked
-         * for a clean axis-aligned rectangle outline — open at the
-         * bottom so it visually merges with the body. */
-
-        int sxL = x + 3;        /* shackle left column */
-        int sxR = x + 9;        /* shackle right column */
-        int syT = y + 1;        /* shackle top row */
-        int syB = y + 6;        /* shackle bottom (= where body begins) */
-
-        /* Top horizontal: full width for locked, half width for unlocked
-         * so the open lock's shackle dangles from the left hinge. */
-        int topRightX = locked ? sxR + 1 : sxL + 3;
-        context.batcher.box(sxL, syT, topRightX, syT + 1, color);
-
-        /* Left vertical — always full height. */
-        context.batcher.box(sxL, syT, sxL + 1, syB, color);
-
-        /* Right vertical — full height when locked, shortened when
-         * unlocked (just a stub showing the broken hinge). */
-        if (locked)
+        if (!this.isVisible(sheet))
         {
-            context.batcher.box(sxR, syT, sxR + 1, syB, color);
-        }
-        else
-        {
-            context.batcher.box(sxR, syT, sxR + 1, syT + 2, color);
+            return;
         }
 
-        /* Body — a filled 10×6 block centered under the shackle. Drawn
-         * as a single box for crisp edges; rounding would soften it
-         * past readability at this size. */
-        int bxL = x + 2;
-        int bxR = x + 11;
-        int byT = y + 6;
-        int byB = y + 11;
+        if (y + this.trackHeight < area.y || y > area.ey())
+        {
+            return;
+        }
 
-        context.batcher.box(bxL, byT, bxR, byB, color);
+        List keyframes = sheet.channel.getKeyframes();
+        int my = y + (int) this.trackHeight / 2;
+        int forcedIndex = 0;
 
-        /* Keyhole — a 2×2 hollow centered in the body so the glyph
-         * reads unambiguously as a padlock rather than a tag. Painted
-         * by stamping the underlying panel background colour back over
-         * the body. Use the alpha-stripped panel tone to avoid leaving
-         * a translucent slot. */
-        int holeColor = (color & 0xff000000) == 0 ? 0xff202024 : (0xff000000 ^ (color & 0xff000000)) | 0x202024;
-        /* Simpler: a fixed dark tone — the body is the user's lock
-         * tint and we just want a dark cutout regardless. */
-        holeColor = 0xff202024;
-        context.batcher.box(x + 5, y + 8, x + 7, y + 10, holeColor);
+        for (int j = 0; j < keyframes.size(); j++)
+        {
+            Keyframe frame = (Keyframe) keyframes.get(j);
+            float tick = frame.getTick();
+            int x1 = this.keyframes.toGraphX(tick);
+            int x2 = this.keyframes.toGraphX(tick + frame.getDuration());
+
+            if (x1 != x2)
+            {
+                forcedIndex += 1;
+            }
+
+            boolean isPointHover = this.isNear(x1, my, context.mouseX, context.mouseY, Window.isAltPressed() && Window.isShiftPressed());
+            boolean toRemove = Window.isCtrlPressed() && isPointHover;
+
+            if (this.keyframes.isSelecting())
+            {
+                isPointHover = isPointHover || this.keyframes.getGrabbingArea(context).isInside(x1, my);
+            }
+
+            int kc = frame.getColor() != null ? frame.getColor().getRGBColor() | Colors.A100 : sheet.color;
+            int c = (sheet.selection.has(j) || isPointHover ? Colors.WHITE : kc) | Colors.A100;
+
+            if (toRemove)
+            {
+                c = Colors.RED | Colors.A100;
+            }
+
+            int pointOffset = toRemove ? 4 : 3;
+
+            renderShape(frame, context, builder, matrix, x1, my, pointOffset, c);
+        }
+
+        for (int j = 0; j < keyframes.size(); j++)
+        {
+            Keyframe frame = (Keyframe) keyframes.get(j);
+            int c = sheet.selection.has(j) ? Colors.ACTIVE : 0;
+            int mx = this.keyframes.toGraphX(frame.getTick());
+            int mc = c | Colors.A100;
+            IKeyframeShapeRenderer shapeResult = renderShape(frame, context, builder, matrix, mx, my, 2, mc);
+
+            shapeResult.renderKeyframeBackground(context, builder, matrix, mx, my, 2, mc);
+        }
     }
 
-    /**
-     * Hit-test for the per-row lock icon. Generous in Y (full track
-     * height) so it's easy to click without precise aim; tight in X to
-     * the icon's own pixel rectangle so clicks just to the right still
-     * fall through to the add-keyframe handler. Mirrors the layout used
-     * by {@link #renderSheetLabel}.
-     */
-    private boolean isLockIconHit(UIContext context, int y)
+    private int renderElementsTopmostKeyframes(UIContext context, BufferBuilder builder, Matrix4f matrix, Area area, List<UIKeyframeElement> elements, int y)
     {
-        int x = this.keyframes.area.x + LOCK_ICON_X_OFFSET;
+        for (UIKeyframeElement element : elements)
+        {
+            if (element instanceof UIKeyframeSheet sheet)
+            {
+                this.renderSheetKeyframeShapes(context, builder, matrix, area, sheet, y);
+            }
 
-        return context.mouseX >= x
-            && context.mouseX < x + LOCK_ICON_WIDTH
-            && context.mouseY >= y
-            && context.mouseY < y + this.trackHeight;
+            y += this.getElementHeight(element);
+
+            if (element instanceof UIKeyframeGroup group && !group.collapsed)
+            {
+                y = this.renderElementsTopmostKeyframes(context, builder, matrix, area, group.children, y);
+            }
+        }
+
+        return y;
+    }
+
+    @Override
+    public void renderTopmostKeyframes(UIContext context)
+    {
+        if (this.elements.isEmpty())
+        {
+            return;
+        }
+
+        Area area = this.keyframes.graphArea;
+        int rulerBottom = TimelineRulerRenderer.getRulerBottom(area);
+        BufferBuilder builder = Tessellator.getInstance().getBuffer();
+        Matrix4f matrix = context.batcher.getContext().getMatrices().peek().getPositionMatrix();
+
+        context.batcher.clip(area.x, rulerBottom, area.ex(), area.ey(), context);
+        builder.begin(VertexFormat.DrawMode.QUADS, VertexFormats.POSITION_COLOR);
+        this.renderElementsTopmostKeyframes(context, builder, matrix, area, this.elements, this.getDopeSheetY());
+        RenderSystem.enableBlend();
+        RenderSystem.setShader(GameRenderer::getPositionColorProgram);
+        BufferRenderer.drawWithGlobalProgram(builder.end());
+        context.batcher.unclip(context);
     }
 
     private boolean isPoseTabArrowHit(UIContext context, int y, int labelWidth)
     {
-        int x = this.keyframes.area.x + labelWidth - 16;
+        int x = this.keyframes.area.x + labelWidth - LABEL_RIGHT_PAD - LABEL_ICON_SIZE;
         int minY = y + (int) this.trackHeight / 2 - 8;
 
-        return context.mouseX >= x && context.mouseX < x + 16 && context.mouseY >= minY && context.mouseY < minY + 16;
+        return context.mouseX >= x && context.mouseX < x + LABEL_ICON_SIZE && context.mouseY >= minY && context.mouseY < minY + LABEL_ICON_SIZE;
     }
 
     private void togglePoseTab(UIKeyframeSheet parent)

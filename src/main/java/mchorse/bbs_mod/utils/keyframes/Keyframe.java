@@ -309,7 +309,7 @@ public class Keyframe <T> extends BaseValue
         if (this.rx != 5F) data.putFloat("rx", this.rx);
         if (this.ry != 0F) data.putFloat("ry", this.ry);
         if (this.color != null) data.putInt("color", this.color.getRGBColor());
-        if (this.shape != KeyframeShape.SQUIRCLE) data.putString("shape", this.shape.toString().toUpperCase());
+        if (this.shape != KeyframeShape.SQUARE) data.putString("shape", this.shape.toString().toUpperCase());
 
         if (this.lx_m != null)
         {
@@ -342,7 +342,7 @@ public class Keyframe <T> extends BaseValue
 
         MapType map = data.asMap();
 
-        this.shape = KeyframeShape.SQUIRCLE;
+        this.shape = KeyframeShape.SQUARE;
         this.color = null;
 
         if (map.has("tick")) this.tick = map.getFloat("tick");

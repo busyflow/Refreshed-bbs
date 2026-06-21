@@ -565,13 +565,13 @@ public class BBSSettings {
 	 */
 	public static KeyframeShape getDefaultKeyframeShape() {
 		if (keyframeDefaultShape == null) {
-			return KeyframeShape.SQUIRCLE;
+			return KeyframeShape.SQUARE;
 		}
 
 		int index = keyframeDefaultShape.get();
 		KeyframeShape[] values = KeyframeShape.values();
 
-		return index >= 0 && index < values.length ? values[index] : KeyframeShape.SQUIRCLE;
+		return index >= 0 && index < values.length ? values[index] : KeyframeShape.SQUARE;
 	}
 
 	public static void register(SettingsBuilder builder) {

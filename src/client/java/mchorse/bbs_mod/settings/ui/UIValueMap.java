@@ -259,14 +259,14 @@ public class UIValueMap
     {
         KeyframeShape[] values = KeyframeShape.values();
 
-        return ordinal >= 0 && ordinal < values.length ? values[ordinal] : KeyframeShape.SQUIRCLE;
+        return ordinal >= 0 && ordinal < values.length ? values[ordinal] : KeyframeShape.SQUARE;
     }
 
     private static IKey shapeButtonLabel(int ordinal)
     {
         IKeyframeShapeRenderer renderer = KeyframeShapeRenderers.SHAPES.get(shapeAt(ordinal));
 
-        return renderer != null ? renderer.getLabel() : UIKeys.KEYFRAMES_SHAPES_SQUIRCLE;
+        return renderer != null ? renderer.getLabel() : UIKeys.KEYFRAMES_SHAPES_SQUARE;
     }
 
     public static <T extends BaseValue> void register(Class<T> clazz, IUIValueFactory<T> factory)

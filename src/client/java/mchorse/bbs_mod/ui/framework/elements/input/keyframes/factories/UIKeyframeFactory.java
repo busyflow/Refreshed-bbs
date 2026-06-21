@@ -147,7 +147,7 @@ public abstract class UIKeyframeFactory <T> extends UIElement
 
         this.shape = new UIIcon(Icons.SHAPES, (b) ->
         {
-            KeyframeShape currentShape = keyframe.getShape() == null ? KeyframeShape.SQUIRCLE : keyframe.getShape();
+            KeyframeShape currentShape = keyframe.getShape() == null ? KeyframeShape.SQUARE : keyframe.getShape();
 
             this.getContext().replaceContextMenu((menu) ->
             {
