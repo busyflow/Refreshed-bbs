@@ -541,6 +541,11 @@ public class UIFilmController extends UIElement implements GizmoViewport
             && this.hasTransformRecordingGroup();
     }
 
+    public boolean isLivePlaybackRecording()
+    {
+        return this.livePlaybackRecordingReplay != null;
+    }
+
     public void beginLivePlaybackRecordingSession()
     {
         Replay replay = this.getReplay();
@@ -696,7 +701,6 @@ public class UIFilmController extends UIElement implements GizmoViewport
             return;
         }
 
-        this.prepareLivePlaybackRecordingTick(selectedSheets, tick);
         this.livePlaybackRecordingLastTick = tick;
 
         for (UIKeyframeSheet sheet : selectedSheets)
@@ -754,11 +758,6 @@ public class UIFilmController extends UIElement implements GizmoViewport
 
         int from = this.livePlaybackRecordingOverwriteTick;
 
-        if (from == tick)
-        {
-            return;
-        }
-
         for (UIKeyframeSheet sheet : selectedSheets)
         {
             this.removeLivePlaybackKeysInRange(sheet.channel, from, tick);
@@ -790,9 +789,11 @@ public class UIFilmController extends UIElement implements GizmoViewport
         for (int i = keyframes.size() - 1; i >= 0; i--)
         {
             float keyTick = keyframes.get(i).getTick();
-            boolean remove = forward
-                ? keyTick > min && keyTick <= max
-                : keyTick >= min && keyTick < max;
+            boolean remove = from == to
+                ? Math.abs(keyTick - to) < 0.001F
+                : forward
+                    ? keyTick > min && keyTick <= max
+                    : keyTick >= min && keyTick < max;
 
             if (remove)
             {
@@ -1258,6 +1259,14 @@ public class UIFilmController extends UIElement implements GizmoViewport
     @Override
     protected boolean subKeyPressed(UIContext context)
     {
+        if (this.isLivePlaybackRecording() && context.isPressed(GLFW.GLFW_KEY_ESCAPE))
+        {
+            this.finishLivePlaybackRecordingSession();
+            UIUtils.playClick();
+
+            return true;
+        }
+
         if (this.handleHandsOnKeyPressed(context))
         {
             return true;
