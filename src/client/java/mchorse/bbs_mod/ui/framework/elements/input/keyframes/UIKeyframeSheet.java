@@ -377,6 +377,16 @@ public class UIKeyframeSheet extends UIKeyframeElement
             return;
         }
 
+        if (!dirty)
+        {
+            for (Keyframe keyframe : this.selection.getSelected())
+            {
+                keyframe.setTick(keyframe.getTick() + diff, false);
+            }
+
+            return;
+        }
+
         List<KeyframeChannel> siblings = this.getSiblings();
 
         if (siblings.isEmpty())

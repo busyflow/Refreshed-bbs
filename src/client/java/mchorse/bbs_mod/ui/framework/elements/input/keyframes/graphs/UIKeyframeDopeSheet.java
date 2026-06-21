@@ -745,7 +745,6 @@ public class UIKeyframeDopeSheet implements IUIKeyframeGraph
         }
 
         this.setTick(tick, false);
-        this.keyframes.triggerChange();
     }
 
     /* Rendering */

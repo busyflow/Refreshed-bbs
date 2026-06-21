@@ -380,7 +380,6 @@ public class UIKeyframeGraph implements IUIKeyframeGraph
             }
         }
 
-        this.keyframes.triggerChange();
     }
 
     @Override

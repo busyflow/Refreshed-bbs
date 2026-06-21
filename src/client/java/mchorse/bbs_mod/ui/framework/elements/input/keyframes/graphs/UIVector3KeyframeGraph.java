@@ -403,7 +403,6 @@ public class UIVector3KeyframeGraph extends UIKeyframeGraph
             }
         }
 
-        this.keyframes.triggerChange();
     }
     
     @Override
