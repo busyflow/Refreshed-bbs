@@ -96,6 +96,7 @@ public abstract class UIKeyframePropTransform extends UIPropTransform
                 if (panel != null)
                 {
                     panel.getController().beginLivePlaybackRecordingSession();
+                    panel.getController().prepareLivePlaybackRecordingTick();
                 }
             }
 

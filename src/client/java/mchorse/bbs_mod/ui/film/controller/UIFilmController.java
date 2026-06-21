@@ -162,6 +162,7 @@ public class UIFilmController extends UIElement implements GizmoViewport
     private Map<Replay, BaseType> livePlaybackRecordingOld = new LinkedHashMap<>();
     private int livePlaybackRecordingUndoMarker = -1;
     private int livePlaybackRecordingLastTick = Integer.MIN_VALUE;
+    private int livePlaybackRecordingOverwriteTick = Integer.MIN_VALUE;
 
     /* Replay and group picking */
     private int hoveredReplayIndex = -1;
@@ -568,6 +569,8 @@ public class UIFilmController extends UIElement implements GizmoViewport
         }
 
         this.livePlaybackRecordingReplay = replay;
+        this.livePlaybackRecordingLastTick = Integer.MIN_VALUE;
+        this.livePlaybackRecordingOverwriteTick = this.panel.getCursor() - 1;
         this.captureLivePlaybackRecordingTargets();
     }
 
@@ -583,6 +586,7 @@ public class UIFilmController extends UIElement implements GizmoViewport
             this.livePlaybackRecordingOld.clear();
             this.livePlaybackRecordingUndoMarker = -1;
             this.livePlaybackRecordingLastTick = Integer.MIN_VALUE;
+            this.livePlaybackRecordingOverwriteTick = Integer.MIN_VALUE;
 
             return;
         }
@@ -612,6 +616,7 @@ public class UIFilmController extends UIElement implements GizmoViewport
         this.livePlaybackRecordingOld.clear();
         this.livePlaybackRecordingUndoMarker = -1;
         this.livePlaybackRecordingLastTick = Integer.MIN_VALUE;
+        this.livePlaybackRecordingOverwriteTick = Integer.MIN_VALUE;
 
         for (Map.Entry<Replay, BaseType> entry : oldData.entrySet())
         {
@@ -684,6 +689,41 @@ public class UIFilmController extends UIElement implements GizmoViewport
             return;
         }
 
+        List<UIKeyframeSheet> selectedSheets = this.getLivePlaybackRecordingSheets(keyframeEditor);
+
+        if (selectedSheets.isEmpty())
+        {
+            return;
+        }
+
+        this.prepareLivePlaybackRecordingTick(selectedSheets, tick);
+        this.livePlaybackRecordingLastTick = tick;
+
+        for (UIKeyframeSheet sheet : selectedSheets)
+        {
+            Keyframe<?> keyframe = this.ensureLivePlaybackKeyframe(sheet.channel, tick);
+
+            if (keyframe != null)
+            {
+                sheet.mirrorInsertToSiblings(tick, keyframe.getValue());
+            }
+        }
+    }
+
+    public void prepareLivePlaybackRecordingTick()
+    {
+        UIKeyframeEditor keyframeEditor = this.panel.replayEditor.keyframeEditor;
+
+        if (keyframeEditor == null || keyframeEditor.editor == null)
+        {
+            return;
+        }
+
+        this.prepareLivePlaybackRecordingTick(this.getLivePlaybackRecordingSheets(keyframeEditor), this.panel.getCursor());
+    }
+
+    private List<UIKeyframeSheet> getLivePlaybackRecordingSheets(UIKeyframeEditor keyframeEditor)
+    {
         List<UIKeyframeSheet> selectedSheets = new ArrayList<>();
         Keyframe<?> activeKeyframe = keyframeEditor.editor.getKeyframe();
 
@@ -702,20 +742,61 @@ public class UIFilmController extends UIElement implements GizmoViewport
             selectedSheets.add(sheet);
         }
 
-        if (selectedSheets.isEmpty())
+        return selectedSheets;
+    }
+
+    private void prepareLivePlaybackRecordingTick(List<UIKeyframeSheet> selectedSheets, int tick)
+    {
+        if (this.livePlaybackRecordingReplay == null || selectedSheets.isEmpty())
         {
             return;
         }
 
-        this.livePlaybackRecordingLastTick = tick;
+        int from = this.livePlaybackRecordingOverwriteTick;
+
+        if (from == tick)
+        {
+            return;
+        }
 
         for (UIKeyframeSheet sheet : selectedSheets)
         {
-            Keyframe<?> keyframe = this.ensureLivePlaybackKeyframe(sheet.channel, tick);
+            this.removeLivePlaybackKeysInRange(sheet.channel, from, tick);
 
-            if (keyframe != null)
+            for (KeyframeChannel sibling : sheet.getSiblings())
             {
-                sheet.mirrorInsertToSiblings(tick, keyframe.getValue());
+                if (sibling != null && sibling.getFactory() == sheet.channel.getFactory())
+                {
+                    this.removeLivePlaybackKeysInRange(sibling, from, tick);
+                }
+            }
+        }
+
+        this.livePlaybackRecordingOverwriteTick = tick;
+    }
+
+    private void removeLivePlaybackKeysInRange(KeyframeChannel<?> channel, int from, int to)
+    {
+        if (channel == null || channel.isEmpty())
+        {
+            return;
+        }
+
+        float min = Math.min(from, to);
+        float max = Math.max(from, to);
+        boolean forward = to >= from;
+        List<? extends Keyframe<?>> keyframes = channel.getKeyframes();
+
+        for (int i = keyframes.size() - 1; i >= 0; i--)
+        {
+            float keyTick = keyframes.get(i).getTick();
+            boolean remove = forward
+                ? keyTick > min && keyTick <= max
+                : keyTick >= min && keyTick < max;
+
+            if (remove)
+            {
+                channel.remove(i);
             }
         }
     }
