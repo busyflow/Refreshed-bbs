@@ -172,6 +172,12 @@ public class UIAnchorKeyframeFactory extends UIKeyframeFactory<Anchor>
         }
 
         @Override
+        protected boolean supportsLivePlaybackRecording()
+        {
+            return true;
+        }
+
+        @Override
         protected void applyToSelection(Consumer<Transform> consumer)
         {
             apply(this.editor.editor, this.editor.keyframe, consumer);

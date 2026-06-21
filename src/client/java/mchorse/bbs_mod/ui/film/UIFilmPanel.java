@@ -87,6 +87,7 @@ import net.fabricmc.fabric.api.client.rendering.v1.WorldRenderContext;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.network.ClientPlayerEntity;
 import net.minecraft.util.math.Vec3d;
+import org.lwjgl.glfw.GLFW;
 import org.joml.Matrix4f;
 import org.joml.Vector2i;
 import org.joml.Vector3d;
@@ -3487,6 +3488,14 @@ public class UIFilmPanel extends UIDataDashboardPanel<Film> implements IFlightSu
     @Override
     public boolean handleKeyPressed(UIContext context)
     {
+        if (this.controller.isLivePlaybackRecording() && context.isPressed(GLFW.GLFW_KEY_ESCAPE))
+        {
+            this.controller.finishLivePlaybackRecordingSession();
+            UIUtils.playClick();
+
+            return true;
+        }
+
         return this.controller.orbit.keyPressed(context, this.preview.area);
     }
 

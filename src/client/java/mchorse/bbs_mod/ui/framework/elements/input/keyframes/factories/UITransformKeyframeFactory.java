@@ -88,18 +88,13 @@ public class UITransformKeyframeFactory extends UIKeyframeFactory<Transform>
         @Override
         protected boolean supportsLivePlaybackRecording()
         {
-            return isFirstPersonHandSheet(this.editor.editor.getGraph().getSheet(this.editor.keyframe));
+            return true;
         }
 
         @Override
         protected Transform getRecordedTransform(int tick)
         {
             UIKeyframeSheet sheet = this.editor.editor.getGraph().getSheet(this.editor.keyframe);
-
-            if (!isFirstPersonHandSheet(sheet))
-            {
-                return null;
-            }
 
             Keyframe<Transform> recorded = UIReplaysEditorUtils.ensureKeyframe(sheet, tick);
 
@@ -115,24 +110,25 @@ public class UITransformKeyframeFactory extends UIKeyframeFactory<Transform>
         @Override
         protected void applyDuringRecording(int tick, Consumer<Transform> consumer)
         {
-            UIKeyframeSheet sheet = this.editor.editor.getGraph().getSheet(this.editor.keyframe);
-
-            if (!isFirstPersonHandSheet(sheet) || sheet.locked)
+            for (UIKeyframeSheet sheet : this.editor.editor.getGraph().getSheets())
             {
-                return;
+                if (sheet.channel.getFactory() != this.editor.keyframe.getFactory() || sheet.selection.getSelected().isEmpty() || sheet.locked)
+                {
+                    continue;
+                }
+
+                Keyframe<Transform> recorded = UIReplaysEditorUtils.ensureKeyframe(sheet, tick);
+
+                if (recorded == null)
+                {
+                    continue;
+                }
+
+                recorded.preNotify();
+                consumer.accept(recorded.getValue());
+                recorded.postNotify();
+                sheet.mirrorInsertToSiblings(tick, recorded.getValue());
             }
-
-            Keyframe<Transform> recorded = UIReplaysEditorUtils.ensureKeyframe(sheet, tick);
-
-            if (recorded == null)
-            {
-                return;
-            }
-
-            recorded.preNotify();
-            consumer.accept(recorded.getValue());
-            recorded.postNotify();
-            sheet.mirrorInsertToSiblings(tick, recorded.getValue());
         }
     }
 }

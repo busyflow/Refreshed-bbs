@@ -3,9 +3,11 @@ package mchorse.bbs_mod.ui.film.controller;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.function.Supplier;
 
 import org.joml.Matrix3f;
@@ -163,6 +165,8 @@ public class UIFilmController extends UIElement implements GizmoViewport
     private int livePlaybackRecordingUndoMarker = -1;
     private int livePlaybackRecordingLastTick = Integer.MIN_VALUE;
     private int livePlaybackRecordingOverwriteTick = Integer.MIN_VALUE;
+    private int livePlaybackRecordingStartTick = Integer.MIN_VALUE;
+    private Set<KeyframeChannel<?>> livePlaybackRecordingInitialized = new HashSet<>();
 
     /* Replay and group picking */
     private int hoveredReplayIndex = -1;
@@ -575,7 +579,9 @@ public class UIFilmController extends UIElement implements GizmoViewport
 
         this.livePlaybackRecordingReplay = replay;
         this.livePlaybackRecordingLastTick = Integer.MIN_VALUE;
-        this.livePlaybackRecordingOverwriteTick = this.panel.getCursor() - 1;
+        this.livePlaybackRecordingStartTick = this.panel.getCursor();
+        this.livePlaybackRecordingOverwriteTick = this.livePlaybackRecordingStartTick;
+        this.livePlaybackRecordingInitialized.clear();
         this.captureLivePlaybackRecordingTargets();
     }
 
@@ -592,6 +598,8 @@ public class UIFilmController extends UIElement implements GizmoViewport
             this.livePlaybackRecordingUndoMarker = -1;
             this.livePlaybackRecordingLastTick = Integer.MIN_VALUE;
             this.livePlaybackRecordingOverwriteTick = Integer.MIN_VALUE;
+            this.livePlaybackRecordingStartTick = Integer.MIN_VALUE;
+            this.livePlaybackRecordingInitialized.clear();
 
             return;
         }
@@ -622,6 +630,8 @@ public class UIFilmController extends UIElement implements GizmoViewport
         this.livePlaybackRecordingUndoMarker = -1;
         this.livePlaybackRecordingLastTick = Integer.MIN_VALUE;
         this.livePlaybackRecordingOverwriteTick = Integer.MIN_VALUE;
+        this.livePlaybackRecordingStartTick = Integer.MIN_VALUE;
+        this.livePlaybackRecordingInitialized.clear();
 
         for (Map.Entry<Replay, BaseType> entry : oldData.entrySet())
         {
@@ -760,18 +770,67 @@ public class UIFilmController extends UIElement implements GizmoViewport
 
         for (UIKeyframeSheet sheet : selectedSheets)
         {
-            this.removeLivePlaybackKeysInRange(sheet.channel, from, tick);
+            boolean initialized = this.initializeLivePlaybackRecordingChannel(sheet.channel, tick);
+
+            if (!initialized && from != tick)
+            {
+                this.removeLivePlaybackKeysInRange(sheet.channel, from, tick);
+            }
 
             for (KeyframeChannel sibling : sheet.getSiblings())
             {
                 if (sibling != null && sibling.getFactory() == sheet.channel.getFactory())
                 {
-                    this.removeLivePlaybackKeysInRange(sibling, from, tick);
+                    boolean siblingInitialized = this.initializeLivePlaybackRecordingChannel(sibling, tick);
+
+                    if (!siblingInitialized && from != tick)
+                    {
+                        this.removeLivePlaybackKeysInRange(sibling, from, tick);
+                    }
                 }
             }
         }
 
         this.livePlaybackRecordingOverwriteTick = tick;
+    }
+
+    private <T> boolean initializeLivePlaybackRecordingChannel(KeyframeChannel<T> channel, int tick)
+    {
+        if (channel == null || channel.isEmpty() || this.livePlaybackRecordingInitialized.contains(channel))
+        {
+            return false;
+        }
+
+        T value = channel.interpolate(tick);
+
+        this.removeLivePlaybackKeysFrom(channel, tick);
+
+        if (value != null)
+        {
+            channel.insert(tick, channel.getFactory().copy(value));
+        }
+
+        this.livePlaybackRecordingInitialized.add(channel);
+
+        return true;
+    }
+
+    private void removeLivePlaybackKeysFrom(KeyframeChannel<?> channel, int tick)
+    {
+        if (channel == null || channel.isEmpty())
+        {
+            return;
+        }
+
+        List<? extends Keyframe<?>> keyframes = channel.getKeyframes();
+
+        for (int i = keyframes.size() - 1; i >= 0; i--)
+        {
+            if (keyframes.get(i).getTick() >= tick)
+            {
+                channel.remove(i);
+            }
+        }
     }
 
     private void removeLivePlaybackKeysInRange(KeyframeChannel<?> channel, int from, int to)

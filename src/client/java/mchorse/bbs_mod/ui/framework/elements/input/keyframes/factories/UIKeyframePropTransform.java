@@ -79,26 +79,35 @@ public abstract class UIKeyframePropTransform extends UIPropTransform
     {
         if (this.isTransformRecording())
         {
+            this.prepareLivePlaybackRecording();
+
             return this.getRecordedTransform(this.getRecordingTick());
         }
 
         return this.getTransform();
     }
 
+    private void prepareLivePlaybackRecording()
+    {
+        if (!this.isLivePlaybackRecording())
+        {
+            return;
+        }
+
+        UIFilmPanel panel = this.getPanel();
+
+        if (panel != null)
+        {
+            panel.getController().beginLivePlaybackRecordingSession();
+            panel.getController().prepareLivePlaybackRecordingTick();
+        }
+    }
+
     protected void applyToTarget(Consumer<Transform> consumer)
     {
         if (this.isTransformRecording())
         {
-            if (this.isLivePlaybackRecording())
-            {
-                UIFilmPanel panel = this.getPanel();
-
-                if (panel != null)
-                {
-                    panel.getController().beginLivePlaybackRecordingSession();
-                    panel.getController().prepareLivePlaybackRecordingTick();
-                }
-            }
+            this.prepareLivePlaybackRecording();
 
             this.applyDuringRecording(this.getRecordingTick(), consumer);
         }
