@@ -78,6 +78,7 @@ public abstract class UIClip <T extends Clip> extends UIElement
 {
     private static final Map<Class, IUIClipFactory> FACTORIES = new HashMap<>();
     private static final Map<Class, Integer> SCROLLS = new HashMap<>();
+    private static final int HORIZONTAL_PANEL_WIDTH = 220;
 
     public T clip;
     public IUIClipsDelegate editor;
@@ -206,7 +207,7 @@ public abstract class UIClip <T extends Clip> extends UIElement
 
         if (horizontal)
         {
-            this.panels.full(this).column(UIConstants.MARGIN).scroll().width(220).padding(UIConstants.SCROLL_PADDING);
+            this.panels.full(this).column(UIConstants.MARGIN).scroll().width(HORIZONTAL_PANEL_WIDTH).padding(UIConstants.SCROLL_PADDING);
         }
         else
         {

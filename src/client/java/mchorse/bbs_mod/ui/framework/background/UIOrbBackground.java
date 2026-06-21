@@ -204,18 +204,33 @@ public class UIOrbBackground
 
     public static int getAccent()
     {
+        if (isFS())
+        {
+            return BBSSettings.primaryColor.get() & Colors.RGB;
+        }
+
         return hsl(getHue(), getSaturation(), 63);
     }
 
     /** Brighter accent used for the timeline playhead / highlights (HTML --accent-bright). */
     public static int getAccentBright()
     {
+        if (isFS())
+        {
+            return Colors.mulRGB(BBSSettings.primaryColor.get() & Colors.RGB, 1.25F) & Colors.RGB;
+        }
+
         return hsl(getHue(), getSaturation(), 72);
     }
 
     /** Deeper accent used for the playhead bead / chips (HTML --accent-deep). */
     public static int getAccentDeep()
     {
+        if (isFS())
+        {
+            return Colors.mulRGB(BBSSettings.primaryColor.get() & Colors.RGB, 0.75F) & Colors.RGB;
+        }
+
         return hsl(getHue() - 8, getSaturation(), 42);
     }
 

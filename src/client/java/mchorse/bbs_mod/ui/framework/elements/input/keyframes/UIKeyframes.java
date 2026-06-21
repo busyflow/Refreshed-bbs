@@ -97,14 +97,6 @@ public class UIKeyframes extends UIElement
 
     /** Default width of the names column when no layout setting is available. */
     public static final int LABEL_WIDTH_DEFAULT = 120;
-
-    /** Height of the pitch-black ruler band rendered at the top of the timeline. */
-    public static final int RULER_HEIGHT = 22;
-    /** Length of the major tick mark inside the ruler band. */
-    public static final int RULER_MAJOR_TICK = 10;
-    /** Length of the minor tick mark inside the ruler band. */
-    public static final int RULER_MINOR_TICK = 5;
-    /** Pitch-black colour used as the ruler background. */
     public static final int RULER_COLOR = 0xff050505;
 
     public UIKeyframes(Consumer<Keyframe> callback)
@@ -122,7 +114,7 @@ public class UIKeyframes extends UIElement
                 p.resize();
             }
         });
-        this.labelResizer.hoverOnly();
+        this.labelResizer.hoverOnly().cursors(GLFW.GLFW_HRESIZE_CURSOR, GLFW.GLFW_HRESIZE_CURSOR);
         this.add(this.labelResizer);
 
         this.copyPasteController = new UICopyPasteController(PresetManager.KEYFRAMES, "_CopyKeyframes")
@@ -163,28 +155,12 @@ public class UIKeyframes extends UIElement
                 }
             }
 
-            menu.action(Icons.COPY, UIKeys.KEYFRAMES_CONTEXT_COPY_TICK, () -> this.copyTickToClipboard(mouseX));
             menu.action(Icons.SEARCH, UIKeys.KEYFRAMES_CONTEXT_ADJUST_VALUES, () -> this.adjustValues());
             menu.action(Icons.ARROW_LEFT, UIKeys.KEYFRAMES_KEYS_SELECT_LEFT, () -> this.selectAfter(mouseX, mouseY, -1));
             menu.action(Icons.ARROW_RIGHT, UIKeys.KEYFRAMES_KEYS_SELECT_RIGHT, () -> this.selectAfter(mouseX, mouseY, 1));
 
             menu.action(Icons.MAXIMIZE, UIKeys.KEYFRAMES_CONTEXT_MAXIMIZE, this::resetView);
             menu.action(Icons.FULLSCREEN, UIKeys.KEYFRAMES_CONTEXT_SELECT_ALL, () -> this.currentGraph.selectAll());
-
-            menu.action(Icons.LINE, UIKeys.KEYFRAMES_CONTEXT_TOGGLE_VERTICAL_GRID, () ->
-            {
-                if (BBSSettings.keyframeVerticalGrid != null)
-                {
-                    BBSSettings.keyframeVerticalGrid.toggle();
-                }
-            });
-            menu.action(Icons.LINE, UIKeys.KEYFRAMES_CONTEXT_TOGGLE_HORIZONTAL_GRID, () ->
-            {
-                if (BBSSettings.keyframeHorizontalGrid != null)
-                {
-                    BBSSettings.keyframeHorizontalGrid.toggle();
-                }
-            });
 
             if (hasSelected)
             {
@@ -311,15 +287,15 @@ public class UIKeyframes extends UIElement
 
             if (factory instanceof Vector3fKeyframeFactory)
             {
-                Vector3f v1 = (org.joml.Vector3f) kf.getValue();
-                Vector3f v2 = (org.joml.Vector3f) prevKf.getValue();
+                Vector3f v1 = (Vector3f) kf.getValue();
+                Vector3f v2 = (Vector3f) prevKf.getValue();
                 Vector3f diff = new Vector3f(v1).sub(v2);
 
                 selected.remove(index);
 
                 for (Keyframe keyframe : selected)
                 {
-                    keyframe.setValue(new Vector3f((org.joml.Vector3f) keyframe.getValue()).add(diff));
+                    keyframe.setValue(new Vector3f((Vector3f) keyframe.getValue()).add(diff));
                 }
             }
             else
@@ -438,13 +414,6 @@ public class UIKeyframes extends UIElement
             this.currentGraph.getSheet(mouseY).selection.after(tick, direction);
             this.currentGraph.pickSelected();
         }
-    }
-
-    private void copyTickToClipboard(int mouseX)
-    {
-        int tick = (int) Math.round(this.fromGraphX(mouseX));
-
-        Window.setClipboard(String.valueOf(tick));
     }
 
     private void selectSame()
@@ -836,36 +805,14 @@ public class UIKeyframes extends UIElement
 
         if (keyframes.size() == 1)
         {
-            String sourceId = keyframes.keySet().iterator().next();
-            PastedKeyframes pasted = keyframes.get(sourceId);
+            UIKeyframeSheet current = this.currentGraph.getSheet(mouseY);
 
-            /* Drop the keyframes onto the track under the cursor — but only
-             * when that track can actually take them (same factory, not
-             * locked). The player tracks interleave incompatible channel
-             * types: doubles (x, y, walk, …) sit right next to the item_*
-             * and selected_slot rows. A cursor that drifts even one row off
-             * the source while moving to a new time would land on a
-             * mismatched row, and {@link #pasteKeyframesTo} would then bail
-             * out silently — that's the "Alt+click does nothing" the player
-             * dope sheet was hitting (and why pose/transform work: a whole
-             * multi-channel column takes the size > 1 branch below instead).
-             * The old null-row fallback to {@code sheets.get(0)} had the same
-             * failure: the first track (x) rarely matches a non-double
-             * source. So: try the hovered row, and when it can't accept the
-             * paste (mismatch, locked, or no row under the cursor) fall back
-             * to the source track so the duplicate always lands somewhere
-             * instead of vanishing. */
-            UIKeyframeSheet target = this.currentGraph.getSheet(mouseY);
-
-            if (!canAcceptPaste(target, pasted))
+            if (current == null)
             {
-                target = this.currentGraph.getSheet(sourceId);
+                current =  sheets.get(0);
             }
 
-            if (canAcceptPaste(target, pasted))
-            {
-                this.pasteKeyframesTo(target, pasted, offset);
-            }
+            this.pasteKeyframesTo(current, keyframes.get(keyframes.keySet().iterator().next()), offset);
         }
         else
         {
@@ -904,19 +851,9 @@ public class UIKeyframes extends UIElement
         this.currentGraph.pickSelected();
     }
 
-    /** Whether {@code sheet} can receive {@code pasted} — present, unlocked,
-     *  and matching factory. Mirrors the guard inside {@link
-     *  #pasteKeyframesTo} so a caller can pick a fallback target instead of
-     *  letting the paste silently no-op on a mismatched / locked / missing
-     *  row. */
-    private static boolean canAcceptPaste(UIKeyframeSheet sheet, PastedKeyframes pasted)
-    {
-        return sheet != null && !sheet.locked && sheet.channel.getFactory() == pasted.factory;
-    }
-
     private void pasteKeyframesTo(UIKeyframeSheet sheet, PastedKeyframes pastedKeyframes, float offset)
     {
-        if (sheet.locked || sheet.channel.getFactory() != pastedKeyframes.factory)
+        if (sheet.channel.getFactory() != pastedKeyframes.factory)
         {
             return;
         }
@@ -932,37 +869,12 @@ public class UIKeyframes extends UIElement
             Keyframe inserted = sheet.channel.get(index);
 
             inserted.copy(keyframe);
-            this.pasteKeyframeToSiblings(sheet, inserted);
             toSelect.add(inserted);
         }
 
         for (Keyframe select : toSelect)
         {
             sheet.selection.add(sheet.channel.getKeyframes().indexOf(select));
-        }
-    }
-
-    private void pasteKeyframeToSiblings(UIKeyframeSheet sheet, Keyframe inserted)
-    {
-        IKeyframeFactory factory = sheet.channel.getFactory();
-
-        for (KeyframeChannel sibling : sheet.getSiblings())
-        {
-            if (sibling == null || sibling.getFactory() != factory)
-            {
-                continue;
-            }
-
-            int index = sibling.insert(inserted.getTick(), factory.copy(inserted.getValue()));
-            Keyframe siblingKeyframe = sibling.get(index);
-
-            if (siblingKeyframe != null)
-            {
-                siblingKeyframe.copy(inserted);
-                siblingKeyframe.setTick(inserted.getTick());
-            }
-
-            sibling.sort();
         }
     }
 
@@ -1371,39 +1283,11 @@ public class UIKeyframes extends UIElement
 
         if (this.selecting)
         {
-            context.batcher.normalizedBox(this.originalX, this.originalY, context.mouseX, context.mouseY, Colors.setA(BBSSettings.primaryColor(Colors.A100), 0.25F));
+            context.batcher.normalizedBox(this.originalX, this.originalY, context.mouseX, context.mouseY, BBSSettings.accentOverlay(Colors.A25));
         }
 
         this.currentGraph.postRender(context);
-
-        /* Re-paint the ruler band ON TOP of every keyframe / curve pass so
-         * scrolled keyframes never obscure the tick marks or the time
-         * labels — both renderRulerBackground and renderRulerTicks paint
-         * only inside their own vertical band, so this doesn't touch the
-         * graph body below. */
-        this.renderRulerBackground(context);
-        this.renderRuler(context);
-        this.renderRulerTicks(context);
-
-        /* Time labels drawn last so they sit cleanly on top of the freshly
-         * repainted ruler band (and the cursor's ruler slice below), keeping
-         * every label — including the 0 at the start — the same colour. */
-        this.currentGraph.renderRulerLabels(context);
-
-        /* Second cursor pass, clipped to the ruler band only. The first
-         * pass (inside the graph's render) put the cursor above tracks /
-         * grid / value lines but behind keyframes — within the ruler
-         * band it then got hidden by the ruler bg + tick repaint above.
-         * Clipping this pass to just the ruler band means the cursor
-         * shows on top of the ruler ticks WITHOUT painting over keyframes
-         * in the body. Net z-order: lines → cursor (body) → keyframes →
-         * ruler bg → ruler ticks → cursor (ruler band only). */
-        if (this.graphArea.w > 0)
-        {
-            context.batcher.clip(this.graphArea.x, this.graphArea.y, this.graphArea.w, RULER_HEIGHT, context);
-            this.renderTickCursor(context);
-            context.batcher.unclip(context);
-        }
+        this.renderOverlay(context);
 
         context.batcher.unclip(context);
 
@@ -1411,7 +1295,55 @@ public class UIKeyframes extends UIElement
         if (this.labelResizer.isVisible() && (this.labelResizer.area.isInside(context) || this.labelResizer.isDragging()))
         {
             Area a = this.labelResizer.area;
-            Scroll.bar(context.batcher, a.x, a.y, a.ex(), a.ey(), Colors.A100);
+            Scroll.bar(context.batcher, a.x, a.y, a.ex(), a.ey());
+        }
+    }
+
+    protected void renderOverlay(UIContext context)
+    {
+        this.currentGraph.renderTopmostKeyframes(context);
+    }
+
+    public void renderRuler(UIContext context)
+    {
+        if (this.rulerRender != null)
+        {
+            this.rulerRender.accept(context);
+        }
+    }
+
+    public void renderTickCursor(UIContext context)
+    {}
+
+    public void renderRulerTicks(UIContext context)
+    {
+        Area area = this.graphArea;
+
+        if (area.w <= 0)
+        {
+            return;
+        }
+
+        int mult = Math.max(1, this.xAxis.getMult());
+        int minorMult = Math.max(1, mult / 5);
+        int startTick = (int) Math.floor(this.fromGraphX(area.x));
+        int endTick = (int) Math.ceil(this.fromGraphX(area.ex()));
+
+        startTick -= startTick % minorMult;
+
+        int rulerBottom = area.y + 22;
+
+        for (int t = startTick; t <= endTick; t += minorMult)
+        {
+            int x = this.toGraphX(t);
+
+            if (x < area.x) continue;
+            if (x > area.ex()) break;
+
+            boolean major = (t % mult) == 0;
+            int tickH = major ? 10 : 5;
+
+            context.batcher.box(x, rulerBottom - tickH, x + 1, rulerBottom, Colors.setA(Colors.WHITE, major ? 0.75F : 0.4F));
         }
     }
 
@@ -1474,33 +1406,22 @@ public class UIKeyframes extends UIElement
      */
     protected void renderBackground(UIContext context)
     {
-        int bodyColor = BBSSettings.editorBackgroundColor();
-
-        /* Keyframe editor body stays square — rounding would interfere
-         * with the graph grid / ruler band alignment and the user
-         * explicitly asked to leave the keyframe editor flat. */
-        this.area.renderSquare(context.batcher, bodyColor);
+        this.area.render(context.batcher, BBSSettings.baseSurface());
+        this.graphArea.render(context.batcher, BBSSettings.deepSurface());
 
         int duration = this.getDuration();
 
         if (duration > 0)
         {
-            int outsideColor = Colors.mulRGB(bodyColor, 0.55F);
             int leftBorder = this.toGraphX(0);
-            int rightBorder = this.toGraphX(duration);
 
-            if (leftBorder > this.graphArea.x) context.batcher.flatBox(this.graphArea.x, this.graphArea.y, Math.min(this.graphArea.ex(), leftBorder), this.graphArea.y + this.graphArea.h, outsideColor);
-            if (rightBorder < this.graphArea.ex()) context.batcher.flatBox(Math.max(this.graphArea.x, rightBorder), this.graphArea.y, this.graphArea.ex() , this.graphArea.y + this.graphArea.h, outsideColor);
+            if (leftBorder > this.graphArea.x)
+            {
+                int leftEx = Math.min(this.graphArea.ex(), leftBorder);
 
-            /* Gentle accent wash spilling down from the ruler across the
-             * clip's exact span, behind the keyframes — the in-bounds
-             * counterpart to the dimmed outside above. */
+                context.batcher.box(this.graphArea.x, this.graphArea.y, leftEx, this.graphArea.y + this.graphArea.h, BBSSettings.chromeSurface());
+            }
         }
-
-        /* Pitch-black ruler band — drawn before backgroundRender so the clip
-         * preview / audio waveform overlay still shows on top of the ruler
-         * (matches the visual in the reference screenshot). */
-        this.renderRulerBackground(context);
 
         if (this.backgroundRender != null)
         {
@@ -1514,175 +1435,6 @@ public class UIKeyframes extends UIElement
             {
                 this.backgroundRender.accept(context);
             }
-        }
-    }
-
-    /**
-     * Render the solid pitch-black ruler band that hosts time labels and tick marks.
-     * The grid/labels themselves are drawn afterwards by the active graph.
-     */
-    protected void renderRulerBackground(UIContext context)
-    {
-        Area area = this.graphArea;
-
-        if (area.w <= 0)
-        {
-            return;
-        }
-
-        context.batcher.flatBox(area.x, area.y, area.ex(), area.y + RULER_HEIGHT, RULER_COLOR);
-
-        /* "Duration wash": a gentle, accent-tinted gradient painted over the
-         * pitch-black ruler band, spanning the clip's EXACT frame range (tick
-         * 0 -> duration) with crisp markers at the start and end. While you're
-         * zoomed in editing a clip's keyframes this keeps the clip's real
-         * beginning and end visible, so it's obvious the moment a keyframe has
-         * drifted past the clip duration. The colour follows the channel you're
-         * editing — the pink channel paints a pink wash — falling back to the
-         * UI accent when nothing is selected. */
-        /* Subtle separator under the ruler */
-        context.batcher.flatBox(area.x, area.y + RULER_HEIGHT, area.ex(), area.y + RULER_HEIGHT + 1, Colors.setA(Colors.WHITE, 0.08F));
-    }
-
-    /**
-     * RGB (no alpha) for the duration wash: the colour of the channel that
-     * currently has a selected keyframe — so editing the pink channel tints the
-     * wash pink — falling back to the UI accent when nothing is selected.
-     */
-    private int durationWashColor()
-    {
-        for (UIKeyframeSheet sheet : this.currentGraph.getSheets())
-        {
-            if (sheet.selection.hasAny())
-            {
-                return sheet.color & Colors.RGB;
-            }
-        }
-
-        return BBSSettings.primaryColor.get() & Colors.RGB;
-    }
-
-    /**
-     * Paint the duration wash over the ruler band (tick 0 -> duration) with
-     * crisp 1-px edge markers at the exact clip bounds. Drawn on the freshly
-     * repainted black band, below the tick marks and time labels.
-     */
-    private void renderDurationBandWash(UIContext context)
-    {
-        int duration = this.getDuration();
-        Area area = this.graphArea;
-
-        if (duration <= 0 || area.w <= 0)
-        {
-            return;
-        }
-
-        int rgb = this.durationWashColor();
-        int left = this.toGraphX(0);
-        int right = this.toGraphX(duration);
-        int x1 = Math.max(area.x, left);
-        int x2 = Math.min(area.ex(), right);
-        int bandBottom = area.y + RULER_HEIGHT;
-
-        if (x2 > x1)
-        {
-            context.batcher.gradientVBox(x1, area.y, x2, bandBottom, Colors.setA(rgb, 0.32F), Colors.setA(rgb, 0.10F));
-        }
-
-        int edge = Colors.setA(rgb, 0.85F);
-
-        if (left >= area.x && left < area.ex())
-        {
-            context.batcher.box(left, area.y, left + 1, bandBottom, edge);
-        }
-
-        if (right > area.x && right <= area.ex())
-        {
-            context.batcher.box(right - 1, area.y, right, bandBottom, edge);
-        }
-    }
-
-    /**
-     * Paint a faint accent tint just under the ruler, fading out downward over
-     * the editing area but only across the clip's span — the in-bounds
-     * complement to the dimmed out-of-bounds columns. Drawn behind the keyframes
-     * so the handles stay fully legible on top.
-     */
-    private void renderDurationBodyWash(UIContext context, int leftBorder, int rightBorder)
-    {
-        Area area = this.graphArea;
-
-        if (area.w <= 0)
-        {
-            return;
-        }
-
-        int x1 = Math.max(area.x, leftBorder);
-        int x2 = Math.min(area.ex(), rightBorder);
-
-        if (x2 <= x1)
-        {
-            return;
-        }
-
-        int rgb = this.durationWashColor();
-        int top = area.y + RULER_HEIGHT;
-        int bottom = Math.min(area.ey(), top + 48);
-
-        context.batcher.gradientVBox(x1, top, x2, bottom, Colors.setA(rgb, 0.12F), Colors.setA(rgb, 0F));
-    }
-
-    public void renderRuler(UIContext context)
-    {
-        if (this.rulerRender != null)
-        {
-            this.rulerRender.accept(context);
-        }
-    }
-
-    /**
-     * Hook for subclasses to paint the playback cursor / current-tick line
-     * at the right z-position: above horizontal track bars / value lines
-     * but below keyframe handles. Called by the active graph between its
-     * "background lines" pass and its "keyframes" pass. Default is a no-op
-     * so non-film keyframe editors stay unaffected.
-     */
-    public void renderTickCursor(UIContext context)
-    {}
-
-    /**
-     * Render the small minor tick marks inside the ruler band. Called by graphs
-     * after they've drawn their own vertical grid lines so the ticks sit on top.
-     */
-    public void renderRulerTicks(UIContext context)
-    {
-        Area area = this.graphArea;
-
-        if (area.w <= 0)
-        {
-            return;
-        }
-
-        int mult = Math.max(1, this.xAxis.getMult());
-        int minorMult = Math.max(1, mult / 5);
-        int startTick = (int) Math.floor(this.fromGraphX(area.x));
-        int endTick = (int) Math.ceil(this.fromGraphX(area.ex()));
-
-        startTick -= startTick % minorMult;
-
-        int rulerBottom = area.y + RULER_HEIGHT;
-
-        for (int t = startTick; t <= endTick; t += minorMult)
-        {
-            int x = this.toGraphX(t);
-
-            if (x < area.x) continue;
-            if (x > area.ex()) break;
-
-            boolean major = (t % mult) == 0;
-            int tickH = major ? RULER_MAJOR_TICK : RULER_MINOR_TICK;
-
-            context.batcher.box(x, rulerBottom - tickH, x + 1, rulerBottom, Colors.setA(Colors.WHITE, major ? 0.75F : 0.4F));
         }
     }
 

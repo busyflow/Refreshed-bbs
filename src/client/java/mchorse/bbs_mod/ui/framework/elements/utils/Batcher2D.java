@@ -4,7 +4,6 @@ import com.mojang.blaze3d.systems.RenderSystem;
 import mchorse.bbs_mod.BBSModClient;
 import mchorse.bbs_mod.BBSSettings;
 import mchorse.bbs_mod.client.BBSShaders;
-import mchorse.bbs_mod.client.font.BBSFonts;
 import mchorse.bbs_mod.graphics.texture.Texture;
 import mchorse.bbs_mod.ui.framework.UIContext;
 import mchorse.bbs_mod.ui.framework.background.UIOrbBackground;
@@ -40,13 +39,7 @@ public class Batcher2D
 
     public static FontRenderer getDefaultTextRenderer()
     {
-        /* Route every BBS UI text through the BBS font system so the
-         * user-chosen font Identifier applies across the dashboard, panels,
-         * tooltips, labels, buttons, etc. {@link BBSFonts#getTextRenderer}
-         * returns the vanilla renderer when the setting is "minecraft:default"
-         * or unset, which keeps the original look unless the user explicitly
-         * picks something else. */
-        fontRenderer.setRenderer(BBSFonts.getTextRenderer());
+        fontRenderer.setRenderer(MinecraftClient.getInstance().textRenderer);
 
         return fontRenderer;
     }
@@ -968,6 +961,8 @@ public class Batcher2D
             return;
         }
 
+        color = BBSSettings.themedIcon(color);
+
         x -= icon.w * ax;
         y -= icon.h * ay;
 
@@ -987,6 +982,8 @@ public class Batcher2D
 
     public void iconArea(Icon icon, int color, float x, float y, float w, float h)
     {
+        color = BBSSettings.themedIcon(color);
+
         var tex = BBSModClient.getTextures().getTexture(icon.texture, GL11.GL_LINEAR);
         this.texturedArea(tex, color, x, y, w, h, icon.sourceX(), icon.sourceY(), icon.sourceW(), icon.sourceH(), icon.textureW, icon.textureH);
     }
@@ -1003,6 +1000,8 @@ public class Batcher2D
         {
             return;
         }
+
+        color = BBSSettings.themedIcon(color);
 
         var tex = BBSModClient.getTextures().getTexture(icon.texture, GL11.GL_LINEAR);
         float sourceX = icon.sourceX();
@@ -1150,22 +1149,12 @@ public class Batcher2D
 
     public void text(String label, float x, float y, int color, boolean shadow)
     {
-        /* Light-theme text inversion — applied at the single text
-         * chokepoint so every label / value / time stamp / cursor caption
-         * flips together. The {@link BBSSettings#themedColor} helper
-         * preserves coloured text (red errors, green positives, etc.)
-         * exactly while flipping white → black for default labels. */
         color = BBSSettings.themedColor(color);
 
-        /* User mandate: every text draw routed through Batcher2D gets a
-         * drop shadow, full stop. Both the previous light-theme branch
-         * and the {@code uiTextShadow} setting flip-off used to override
-         * the {@code shadow} argument to false here — both are dropped
-         * so even callers that explicitly pass {@code shadow = false}
-         * still render with a shadow. Vanilla in-world text (nametags,
-         * tooltips, bbs:label) is untouched because it doesn't go
-         * through this method. */
-        shadow = true;
+        if (BBSSettings.isLightTheme())
+        {
+            shadow = false;
+        }
 
         float scale = this.font.getScale();
 

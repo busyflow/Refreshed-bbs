@@ -251,9 +251,9 @@ public class UIReplaysListPanel extends UIElement
     @Override
     public void render(UIContext context)
     {
-        this.area.render(context.batcher, BBSSettings.editorBackgroundColor());
+        this.area.render(context.batcher, BBSSettings.baseSurface());
         this.updateButtonsState();
-        context.batcher.box(this.bar.area.x, this.bar.area.y, this.bar.area.ex(), this.bar.area.ey(), BBSSettings.editorBackgroundColor());
+        context.batcher.box(this.bar.area.x, this.bar.area.y, this.bar.area.ex(), this.bar.area.ey(), BBSSettings.baseSurface());
         super.render(context);
     }
 }

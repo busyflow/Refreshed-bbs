@@ -2,9 +2,7 @@ package mchorse.bbs_mod.settings.ui;
 
 import mchorse.bbs_mod.BBSModClient;
 import mchorse.bbs_mod.BBSSettings;
-import mchorse.bbs_mod.client.font.BBSFonts;
 import mchorse.bbs_mod.l10n.keys.IKey;
-import net.minecraft.util.Identifier;
 import mchorse.bbs_mod.settings.value.ValueKeyCombo;
 import mchorse.bbs_mod.settings.values.base.BaseValue;
 import mchorse.bbs_mod.settings.values.core.ValueLink;
@@ -30,7 +28,6 @@ import mchorse.bbs_mod.ui.framework.elements.input.UITrackpad;
 import mchorse.bbs_mod.ui.framework.elements.input.keyframes.shapes.IKeyframeShapeRenderer;
 import mchorse.bbs_mod.ui.framework.elements.input.keyframes.shapes.KeyframeShapeRenderers;
 import mchorse.bbs_mod.ui.framework.elements.input.text.UITextbox;
-import mchorse.bbs_mod.ui.framework.background.UIThemeOverlayPanel;
 import mchorse.bbs_mod.ui.framework.elements.overlay.UILabelOverlayPanel;
 import mchorse.bbs_mod.ui.framework.elements.overlay.UIOverlay;
 import mchorse.bbs_mod.ui.framework.elements.utils.UILabel;
@@ -44,7 +41,6 @@ import mchorse.bbs_mod.utils.keyframes.KeyframeShape;
 
 import java.io.File;
 import java.nio.file.Path;
-import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.function.Consumer;
 import java.util.Collections;
@@ -105,27 +101,6 @@ public class UIValueMap
                 button.w(90);
 
                 return Arrays.asList(UIValueFactory.column(button, value));
-            }
-
-            if (value == BBSSettings.ambienceTheme)
-            {
-                /* "Theme" row → button that opens the full theme editor
-                 * (hue / ambience / orb style / light-dark presets) rather
-                 * than a bare number, per the user's existing theme system. */
-                String[] names = {"Midnight", "Abyss", "Daylight", "Onyx"};
-                int ti = value.get();
-
-                if (ti < 0 || ti >= names.length)
-                {
-                    ti = 0;
-                }
-
-                UIButton themeButton = new UIButton(IKey.constant(names[ti]), (b) ->
-                    UIOverlay.addOverlay(ui.getContext(), new UIThemeOverlayPanel(), 280, 370));
-
-                themeButton.w(90);
-
-                return Arrays.asList(UIValueFactory.column(themeButton, value));
             }
 
             if (value.getSubtype() == ValueInt.Subtype.COLOR || value.getSubtype() == ValueInt.Subtype.COLOR_ALPHA)
@@ -218,44 +193,6 @@ public class UIValueMap
 
         register(ValueString.class, (value, ui) ->
         {
-            if (value == BBSSettings.uiFont)
-            {
-                /* Font picker scoped to BBS UI text only. The button label
-                 * mirrors the currently active font Identifier so the user
-                 * can see at a glance what's selected without opening the
-                 * overlay. Selection is persisted to the {@code ui_font}
-                 * setting and picked up live by {@link BBSFonts} on the
-                 * next text draw. */
-                UIButton fontPick = new UIButton(IKey.constant(value.get()), null);
-
-                fontPick.callback = (b) ->
-                {
-                    List<Label<String>> labels = new ArrayList<>();
-
-                    for (Identifier id : BBSFonts.availableFonts())
-                    {
-                        labels.add(new Label<>(IKey.constant(id.toString()), id.toString()));
-                    }
-
-                    UILabelOverlayPanel<String> panel = new UILabelOverlayPanel<>(
-                        UIKeys.CONFIG_APPEARANCE_UI_FONT_TITLE,
-                        labels,
-                        (selected) ->
-                        {
-                            value.set(selected.value);
-                            b.label = IKey.constant(selected.value);
-                        }
-                    );
-
-                    panel.set(value.get());
-                    UIOverlay.addOverlay(ui.getContext(), panel);
-                };
-
-                fontPick.w(140);
-
-                return Arrays.asList(UIValueFactory.column(fontPick, value));
-            }
-
             UITextbox textbox = UIValueFactory.stringUI(value, null);
 
             textbox.w(90);

@@ -6,10 +6,10 @@ import mchorse.bbs_mod.ui.framework.elements.IUIElement;
 import mchorse.bbs_mod.ui.framework.elements.IViewport;
 import mchorse.bbs_mod.ui.framework.elements.UIElement;
 import mchorse.bbs_mod.ui.framework.elements.utils.IViewportStack;
-import mchorse.bbs_mod.ui.framework.background.UIOrbBackground;
 import mchorse.bbs_mod.ui.utils.Area;
 import mchorse.bbs_mod.ui.utils.Gizmo;
 import mchorse.bbs_mod.ui.utils.renderers.InputRenderer;
+import mchorse.bbs_mod.utils.colors.Colors;
 import net.fabricmc.fabric.api.client.rendering.v1.WorldRenderContext;
 import net.minecraft.client.MinecraftClient;
 import org.lwjgl.glfw.GLFW;
@@ -215,22 +215,12 @@ public abstract class UIBaseMenu
 
     public void renderDefaultBackground()
     {
-        this.renderEditorBackground();
+        this.context.batcher.box(0, 0, this.width, this.height, Colors.A50);
     }
 
     protected boolean shouldRenderEditorBackground()
     {
         return true;
-    }
-
-    /**
-     * The BBS editor backdrop — the {@link UIOrbBackground orb radial gradient}
-     * that replaces the flat background colour / wallpaper, sitting behind every
-     * panel and menu.
-     */
-    private void renderEditorBackground()
-    {
-        UIOrbBackground.render(this.context.batcher, this.width, this.height);
     }
 
     public void renderMenu(UIRenderingContext context, int mouseX, int mouseY)
@@ -242,7 +232,7 @@ public abstract class UIBaseMenu
 
         if (this.shouldRenderEditorBackground())
         {
-            this.renderEditorBackground();
+            this.renderDefaultBackground();
         }
 
         this.preRenderMenu(context);

@@ -280,6 +280,9 @@ public interface IUIKeyframeGraph
 
     public void postRender(UIContext context);
 
+    public default void renderTopmostKeyframes(UIContext context)
+    {}
+
     /**
      * Draw the ruler time labels. Called by {@link
      * mchorse.bbs_mod.ui.framework.elements.input.keyframes.UIKeyframes#render}

@@ -4,8 +4,6 @@ import mchorse.bbs_mod.BBSSettings;
 import mchorse.bbs_mod.graphics.window.Window;
 import mchorse.bbs_mod.l10n.keys.IKey;
 import mchorse.bbs_mod.ui.framework.UIContext;
-import mchorse.bbs_mod.ui.framework.background.UIOrbBackground;
-import mchorse.bbs_mod.ui.framework.elements.utils.Batcher2D;
 import mchorse.bbs_mod.ui.framework.elements.utils.FontRenderer;
 import mchorse.bbs_mod.ui.utils.Area;
 import mchorse.bbs_mod.ui.utils.StringGroupMatcher;
@@ -708,35 +706,11 @@ public class Textbox
 
         if (this.background)
         {
-            if (UIOrbBackground.isFS())
-            {
-                this.area.renderSquare(context.batcher, BBSSettings.fsDeepSurface());
+            this.area.render(context.batcher, BBSSettings.inputSurface());
 
-                if (this.border && this.focused)
-                {
-                    context.batcher.box(this.area.x, this.area.ey() - 1, this.area.ex(), this.area.ey(), Colors.A100 | BBSSettings.fsPrimaryColor());
-                }
-            }
-            else
+            if (this.border && this.focused)
             {
-            /* Solid pitch-black field background. Wrapped in a backdrop bypass
-             * so the discard guard doesn't drop this large neutral fill —
-             * otherwise the field would be see-through over the frosted panels
-             * and the text hard to read. */
-            Batcher2D.pushBackdropBypass();
-            this.area.render(context.batcher, UIOrbBackground.getInputFill());
-            Batcher2D.popBackdropBypass();
-
-            if (this.border)
-            {
-                /* Subtle themed outline matching the slider cards (brighter
-                 * when focused) instead of the old pink/grey border. */
-                int borderColor = this.focused
-                    ? BBSSettings.themedColor(Colors.setA(Colors.WHITE, 0.30F))
-                    : BBSSettings.themedColor(Colors.setA(Colors.WHITE, 0.12F));
-
-                context.batcher.outline(this.area.x, this.area.y, this.area.ex(), this.area.ey(), borderColor);
-            }
+                context.batcher.box(this.area.x, this.area.ey() - 1, this.area.ex(), this.area.ey(), Colors.A100 | (BBSSettings.primaryColor.get() & Colors.RGB));
             }
 
             x = this.area.x + 4;
@@ -746,7 +720,7 @@ public class Textbox
         boolean empty = !this.focused && this.text.isEmpty();
         String text = empty ? this.font.limitToWidth(this.placeholder.get(), this.area.w - 5) : this.getWrappedText();
         int length = text.length();
-        int color = empty ? 0xaaaaaa : this.color;
+        int color = empty ? 0xaaaaaa : Colors.A100 | (this.color & Colors.RGB);
 
         if (!empty && this.isSelected())
         {
@@ -757,11 +731,7 @@ public class Textbox
             int sx = x + offset;
             int sw = this.font.getWidth(text.substring(min, max));
 
-            int selectionColor = UIOrbBackground.isFS()
-                ? (Colors.A50 | BBSSettings.fsPrimaryColor())
-                : 0x88000000 + BBSSettings.primaryColor.get();
-
-            context.batcher.box(sx, y - 2, sx + sw, y + this.font.getHeight() + 2, selectionColor);
+            context.batcher.box(sx, y - 2, sx + sw, y + this.font.getHeight() + 2, BBSSettings.accentOverlay(Colors.A50));
         }
 
         context.batcher.textShadow(text, x, y, color);

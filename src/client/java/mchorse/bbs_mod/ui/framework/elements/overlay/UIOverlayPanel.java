@@ -5,8 +5,6 @@ import mchorse.bbs_mod.graphics.window.Window;
 import mchorse.bbs_mod.l10n.keys.IKey;
 import mchorse.bbs_mod.ui.Keys;
 import mchorse.bbs_mod.ui.framework.UIContext;
-import mchorse.bbs_mod.ui.framework.background.UIOrbBackground;
-import mchorse.bbs_mod.ui.framework.background.UIBackdropBlur;
 import mchorse.bbs_mod.ui.framework.elements.UIElement;
 import mchorse.bbs_mod.ui.framework.elements.buttons.UIIcon;
 import mchorse.bbs_mod.ui.framework.elements.events.UIOverlayCloseEvent;
@@ -159,112 +157,15 @@ public class UIOverlayPanel extends UIElement
         super.render(context);
     }
 
-    /** Radius used for the overlay panel's outer chrome. Picked to roughly
-     *  match the pill toggle's curve so the two read as part of the same
-     *  rounding system. {@link mchorse.bbs_mod.ui.framework.elements.utils.Batcher2D#getInterfaceRoundness()}
-     *  is intentionally ignored here — the panel always rounds the same
-     *  amount, even if the global codex-rounding knob is off, so the
-     *  outline still has a curve to follow.
-     */
-    protected static final int PANEL_CORNER_RADIUS = 7;
-
     protected void renderBackground(UIContext context)
     {
-        int color = BBSSettings.primaryColor.get();
-        int borderColor = color | Colors.A100;
-
-        if (UIOrbBackground.isFS())
-        {
-            this.renderFSBackground(context);
-
-            return;
-        }
-
-        if (UIOrbBackground.isFlat())
-        {
-            this.renderFlatBackground(context, color, borderColor);
-
-            return;
-        }
-
-        int bg = BBSSettings.editorBackgroundColor();
-
-        /* Direct SDF fill + stroke — same single-quad path the pill toggle
-         * uses, no codex backdrop halo. The fill and the outline share
-         * the same radius and the same SDF, so the 1-px primary border
-         * follows the curve pixel-perfectly. */
-        UIBackdropBlur.renderPanel(context, this.area.x, this.area.y, this.area.w, this.area.h, PANEL_CORNER_RADIUS);
-        context.batcher.glassPanel(this.area.x, this.area.y, this.area.w, this.area.h, PANEL_CORNER_RADIUS, bg);
-        context.batcher.roundOutline(this.area.x, this.area.y, this.area.ex(), this.area.ey(), borderColor, 1, PANEL_CORNER_RADIUS);
-
-        /* Icons sidebar sits flush against the panel's right edge. We
-         * round the two corners that touch the panel's outer chrome
-         * (TR + BR) at the panel radius, and leave the inside two
-         * corners (TL + BL) square so the sidebar reads as a panel-
-         * embedded strip rather than a free-floating pill. */
-        context.batcher.roundBoxPerCorner(
-            this.icons.area.x, this.icons.area.y, this.icons.area.w, this.icons.area.h,
-            BBSSettings.editorBackgroundColor(),
-            0, PANEL_CORNER_RADIUS, PANEL_CORNER_RADIUS, 0);
-
-        if (this.close.area.isInside(context))
-        {
-            /* The close button lives in the sidebar's top-right corner.
-             * Match its top-right rounding to the sidebar's so the hover
-             * highlight tucks neatly into the panel curve. */
-            int closeTopRight = this.close.area.y <= this.icons.area.y + 1 ? PANEL_CORNER_RADIUS : 0;
-
-            context.batcher.roundBoxPerCorner(
-                this.close.area.x, this.close.area.y, this.close.area.w, this.close.area.h,
-                Colors.RED | Colors.A100,
-                0, closeTopRight, 0, 0);
-        }
-
-        if (this.title.area.isInside(context))
-        {
-            context.batcher.icon(Icons.ALL_DIRECTIONS, Colors.GRAY, this.area.mx(), this.title.area.my(), 0.5F, 0.5F);
-        }
-    }
-
-    /**
-     * Flat theme panel: classic BBS look — a subtle primary-tinted drop shadow,
-     * an opaque neutral background (from the flat colour picker, not tinted by
-     * the primary), and a 1px primary outline, all with only a tiny corner
-     * rounding (boxy). No blur, transparency or gradient.
-     */
-    private void renderFSBackground(UIContext context)
-    {
         context.batcher.dropShadow(this.area.x, this.area.y, this.area.ex(), this.area.ey(), 10, BBSSettings.panelShadowOpaqueColor(), BBSSettings.panelShadowTransparentColor());
-        this.area.renderSquare(context.batcher, BBSSettings.raisedSurface());
-        this.icons.area.renderSquare(context.batcher, BBSSettings.chromeSurface());
+        this.area.render(context.batcher, BBSSettings.raisedSurface());
+        this.icons.area.render(context.batcher, BBSSettings.chromeSurface());
 
         if (this.close.area.isInside(context))
         {
-            this.close.area.renderSquare(context.batcher, Colors.RED | Colors.A100);
-        }
-
-        if (this.title.area.isInside(context))
-        {
-            context.batcher.icon(Icons.ALL_DIRECTIONS, Colors.GRAY, this.area.mx(), this.title.area.my(), 0.5F, 0.5F);
-        }
-    }
-
-    private void renderFlatBackground(UIContext context, int color, int borderColor)
-    {
-        int radius = UIOrbBackground.flatRadius();
-        int bg = UIOrbBackground.getFlatMenuColor();
-
-        context.batcher.dropShadow(this.area.x, this.area.y, this.area.ex(), this.area.ey(), 8, Colors.A25 | color, color);
-        context.batcher.roundBox(this.area.x, this.area.y, this.area.w, this.area.h, bg, radius);
-        context.batcher.roundOutline(this.area.x, this.area.y, this.area.ex(), this.area.ey(), borderColor, 1, radius);
-
-        /* Module-icon strip: a touch lighter than the panel so it reads as a
-         * separate embedded strip. */
-        this.icons.area.renderSquare(context.batcher, UIOrbBackground.getFlatColor(0xff));
-
-        if (this.close.area.isInside(context))
-        {
-            this.close.area.renderSquare(context.batcher, Colors.RED | Colors.A100);
+            this.close.area.render(context.batcher, Colors.RED | Colors.A100);
         }
 
         if (this.title.area.isInside(context))

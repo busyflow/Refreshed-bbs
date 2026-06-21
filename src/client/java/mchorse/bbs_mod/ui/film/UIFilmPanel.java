@@ -196,9 +196,12 @@ public class UIFilmPanel extends UIDataDashboardPanel<Film> implements IFlightSu
     private static final int PANEL_BOX_RADIUS = 10;
     /** Top offset (px) for parameters panels when layout is unlocked (space for drag icon). Used for lock button size too. */
     public static final int EDIT_PANEL_TOP_OFFSET_PX = 20;
+    private static final int FILM_TOP_BAR_BUTTON_SIZE = UIDataTabs.TABS_HEIGHT_PX;
+    private static final int FILM_TOP_BAR_ACTIONS_WIDTH = FILM_TOP_BAR_BUTTON_SIZE * 8;
     private final List<UIDockStackTabs> dockStackTabs = new ArrayList<>();
     private final Map<String, DockStackInfo> dockStackByPanelId = new HashMap<>();
     private UIElement selectedMainEditorPanel;
+    private UIElement topBarActions;
 
     private String draggingPanelId;
     private String dropTargetPanelId;
@@ -294,7 +297,7 @@ public class UIFilmPanel extends UIDataDashboardPanel<Film> implements IFlightSu
             int ey = this.area.ey();
 
             /* Match the pitch-black ruler band from the timeline so the chrome reads as one bar */
-            context.batcher.box(this.area.x, this.area.y, this.area.ex(), this.area.ey(), mchorse.bbs_mod.ui.framework.elements.input.keyframes.UIKeyframes.RULER_COLOR);
+            context.batcher.box(this.area.x, this.area.y, this.area.ex(), this.area.ey(), 0xff050505);
 
             for (int i = 0; i < this.panelIds.size(); i++)
             {
@@ -405,7 +408,8 @@ public class UIFilmPanel extends UIDataDashboardPanel<Film> implements IFlightSu
         this.replayEditor = new UIReplaysEditor(this);
         this.replayEditor.full(this.main).setVisible(false);
         this.actionEditor = new UIClipsPanel(this, BBSMod.getFactoryActionClips()).target(this.editArea);
-        this.actionEditor.full(this.main).setVisible(false);
+        this.actionEditor.setVisible(false);
+        this.replayEditor.attachActionTimeline(this.actionEditor);
 
         this.panelById.put(PANEL_REPLAYS_LIST_ID, this.replayEditor.replaysList);
         this.panelById.put(PANEL_REPLAY_PROPS_ID, this.replayEditor.replayProperties);
@@ -416,18 +420,17 @@ public class UIFilmPanel extends UIDataDashboardPanel<Film> implements IFlightSu
         {
             this.getContext().replaceContextMenu(this::fillFilmContextMenu);
         });
-        this.openFilmMenu.tooltip(UIKeys.FILM_OPTIONS, Direction.LEFT);
+        this.openFilmMenu.tooltip(UIKeys.FILM_OPTIONS, Direction.BOTTOM);
         this.openCameraEditor = new UIIcon(Icons.FRUSTUM, (b) -> this.showPanel(this.cameraEditor));
-        this.openCameraEditor.tooltip(UIKeys.FILM_OPEN_CAMERA_EDITOR, Direction.LEFT);
+        this.openCameraEditor.tooltip(UIKeys.FILM_OPEN_CAMERA_EDITOR, Direction.BOTTOM);
         this.openReplayEditor = new UIIcon(Icons.SCENE, (b) -> this.showPanel(this.replayEditor));
-        this.openReplayEditor.tooltip(UIKeys.FILM_OPEN_REPLAY_EDITOR, Direction.LEFT);
-        this.openActionEditor = new UIIcon(Icons.ACTION, (b) -> this.showPanel(this.actionEditor));
-        this.openActionEditor.tooltip(UIKeys.FILM_OPEN_ACTION_EDITOR, Direction.LEFT);
+        this.openReplayEditor.tooltip(UIKeys.FILM_OPEN_REPLAY_EDITOR, Direction.BOTTOM);
+        this.openActionEditor = new UIIcon(Icons.ACTION, (b) -> this.showPanel(this.replayEditor));
+        this.openActionEditor.tooltip(UIKeys.FILM_OPEN_ACTION_EDITOR, Direction.BOTTOM);
         this.openProductionNotes = new UIIcon(Icons.FILE, (b) -> this.openProductionNotes());
-        this.openProductionNotes.tooltip(IKey.constant("BBS Production Notes"), Direction.LEFT);
+        this.openProductionNotes.tooltip(IKey.constant("BBS Production Notes"), Direction.BOTTOM);
         this.lockLayoutButton = new UIIcon(() -> this.layoutLocked ? Icons.LOCKED : Icons.UNLOCKED, (b) -> this.toggleLayoutLock());
         this.updateLockButtonTooltip();
-        this.lockLayoutButton.relative(this.iconBar).x(0).y(1F, -EDIT_PANEL_TOP_OFFSET_PX).w(EDIT_PANEL_TOP_OFFSET_PX).h(EDIT_PANEL_TOP_OFFSET_PX);
 
         this.layoutPresetsController = new UICopyPasteController(PresetManager.LAYOUTS, "_CopyFilmLayout")
             .supplier(this::getFilmLayoutPresetData)
@@ -438,13 +441,24 @@ public class UIFilmPanel extends UIDataDashboardPanel<Film> implements IFlightSu
             this.layoutPresetsController.openPresets(ctx, ctx.mouseX, ctx.mouseY);
         });
         this.layoutPresetsButton.context((menu) -> menu.action(Icons.REFRESH, UIKeys.FILM_LAYOUT_RESET, this::resetFilmLayout));
-        this.layoutPresetsButton.tooltip(UIKeys.FILM_LAYOUT_PRESETS, Direction.LEFT);
-        this.layoutPresetsButton.relative(this.iconBar).x(0).y(1F, -EDIT_PANEL_TOP_OFFSET_PX * 2).w(EDIT_PANEL_TOP_OFFSET_PX).h(EDIT_PANEL_TOP_OFFSET_PX);
+        this.layoutPresetsButton.tooltip(UIKeys.FILM_LAYOUT_PRESETS, Direction.BOTTOM);
 
         /* Setup elements */
-        this.iconBar.add(this.openFilmMenu, this.openCameraEditor.marginTop(9), this.openReplayEditor, this.openActionEditor, this.openProductionNotes);
-        this.add(this.lockLayoutButton);
-        this.add(this.layoutPresetsButton);
+        this.iconBar.remove(this.openOverlay);
+        this.iconBar.remove(this.saveIcon);
+
+        this.topBarActions = new UIElement();
+        this.topBarActions.relative(this.tabBar).x(1F, -FILM_TOP_BAR_ACTIONS_WIDTH).w(FILM_TOP_BAR_ACTIONS_WIDTH).h(UIDataTabs.TABS_HEIGHT_PX).row(0).resize();
+        this.openOverlay.wh(FILM_TOP_BAR_BUTTON_SIZE, FILM_TOP_BAR_BUTTON_SIZE).tooltip(UIKeys.PANELS_CONTEXT_OPEN, Direction.BOTTOM);
+        this.saveIcon.wh(FILM_TOP_BAR_BUTTON_SIZE, FILM_TOP_BAR_BUTTON_SIZE).tooltip(UIKeys.GENERAL_SAVE, Direction.BOTTOM);
+        this.openCameraEditor.wh(FILM_TOP_BAR_BUTTON_SIZE, FILM_TOP_BAR_BUTTON_SIZE);
+        this.openReplayEditor.wh(FILM_TOP_BAR_BUTTON_SIZE, FILM_TOP_BAR_BUTTON_SIZE);
+        this.openProductionNotes.wh(FILM_TOP_BAR_BUTTON_SIZE, FILM_TOP_BAR_BUTTON_SIZE);
+        this.layoutPresetsButton.wh(FILM_TOP_BAR_BUTTON_SIZE, FILM_TOP_BAR_BUTTON_SIZE);
+        this.lockLayoutButton.wh(FILM_TOP_BAR_BUTTON_SIZE, FILM_TOP_BAR_BUTTON_SIZE);
+        this.openFilmMenu.wh(FILM_TOP_BAR_BUTTON_SIZE, FILM_TOP_BAR_BUTTON_SIZE);
+        this.topBarActions.add(this.openOverlay, this.saveIcon, this.openCameraEditor, this.openReplayEditor, this.openProductionNotes, this.layoutPresetsButton, this.lockLayoutButton, this.openFilmMenu);
+        this.tabBar.add(this.topBarActions);
 
         this.editor.add(new UIRenderable(this::renderPanelSurfaces), this.main, new UIRenderable(this::renderPanelBorders), new UIRenderable(this::renderIcons), new UIRenderable(this::renderDropZoneHighlight));
         for (String id : this.panelById.keySet())
@@ -453,8 +467,8 @@ public class UIFilmPanel extends UIDataDashboardPanel<Film> implements IFlightSu
             this.dragHandlesById.put(id, handle);
             this.editor.add(handle);
         }
-        this.main.add(this.editArea, this.cameraEditor, this.replayEditor, this.actionEditor, this.preview, this.replayEditor.replaysList, this.replayEditor.replayProperties);
-        this.add(this.controller, new UIRenderable(this::renderDividers));
+        this.main.add(this.editArea, this.cameraEditor, this.replayEditor, this.preview, this.replayEditor.replaysList, this.replayEditor.replayProperties);
+        this.add(this.controller);
         this.overlay.namesList.setFileIcon(Icons.FILM);
 
         /* Register keybinds */
@@ -509,7 +523,6 @@ public class UIFilmPanel extends UIDataDashboardPanel<Film> implements IFlightSu
 
         this.panels.add(this.cameraEditor);
         this.panels.add(this.replayEditor);
-        this.panels.add(this.actionEditor);
 
         this.secretPlay = new UIElement();
         this.secretPlay.keys().register(Keys.PLAUSE, () -> this.preview.plause.clickItself()).active(() -> !this.isFlying() && !this.canBeSeen() && this.data != null).category(editor);
@@ -743,6 +756,18 @@ public class UIFilmPanel extends UIDataDashboardPanel<Film> implements IFlightSu
     }
 
     @Override
+    protected int getSidebarWidthPx()
+    {
+        return 0;
+    }
+
+    @Override
+    protected int getTabsRightInsetPx()
+    {
+        return FILM_TOP_BAR_ACTIONS_WIDTH;
+    }
+
+    @Override
     public IKey getNewTabLabel()
     {
         return UIKeys.FILM_TABS_NEW_TAB;
@@ -902,20 +927,17 @@ public class UIFilmPanel extends UIDataDashboardPanel<Film> implements IFlightSu
         boolean visible = hasFilm && (mainActive || editAreaActive);
         boolean cameraVisible = visible && selected == this.cameraEditor;
         boolean replayVisible = visible && selected == this.replayEditor;
-        boolean actionVisible = visible && selected == this.actionEditor;
 
         this.cameraEditor.setVisible(cameraVisible);
         this.replayEditor.setVisible(replayVisible);
-        this.actionEditor.setVisible(actionVisible);
 
         this.cameraEditor.setTimelineVisible(mainActive && cameraVisible);
         this.cameraEditor.setPropertiesVisible(editAreaActive && cameraVisible);
 
+        /* The replay editor owns the action timeline toggle, matching BBS FS.
+         * Action clips do not behave like a third main editor page. */
         this.replayEditor.setTimelineVisible(mainActive && replayVisible);
         this.replayEditor.setPropertiesVisible(editAreaActive && replayVisible);
-
-        this.actionEditor.setTimelineVisible(mainActive && actionVisible);
-        this.actionEditor.setPropertiesVisible(editAreaActive && actionVisible);
     }
 
     private void toggleLayoutLock()
@@ -929,7 +951,7 @@ public class UIFilmPanel extends UIDataDashboardPanel<Film> implements IFlightSu
 
     private void updateLockButtonTooltip()
     {
-        this.lockLayoutButton.tooltip(this.layoutLocked ? UIKeys.FILM_LAYOUT_UNLOCK : UIKeys.FILM_LAYOUT_LOCK, Direction.LEFT);
+        this.lockLayoutButton.tooltip(this.layoutLocked ? UIKeys.FILM_LAYOUT_UNLOCK : UIKeys.FILM_LAYOUT_LOCK, Direction.BOTTOM);
     }
 
     private Icon getDockPanelIcon(String panelId)
@@ -2940,12 +2962,10 @@ public class UIFilmPanel extends UIDataDashboardPanel<Film> implements IFlightSu
          * behind their buttons so they read as the same rounded glass cards as
          * the five docked menus. */
         if (this.tabBar != null) this.renderChromePanel(context, this.tabBar.area, 0, 0);
-        if (this.iconBar != null) this.renderChromePanel(context, this.iconBar.area, 0, 0);
         if (this.preview != null && this.preview.icons != null) this.renderChromePanel(context, this.preview.getToolbarArea(), 6, 2);
 
         if (this.cameraEditor.isVisible()) UIDashboardPanels.renderHighlightHorizontal(context.batcher, this.openCameraEditor.area);
         if (this.replayEditor.isVisible()) UIDashboardPanels.renderHighlightHorizontal(context.batcher, this.openReplayEditor.area);
-        if (this.actionEditor.isVisible()) UIDashboardPanels.renderHighlightHorizontal(context.batcher, this.openActionEditor.area);
     }
 
     /**
@@ -3003,16 +3023,28 @@ public class UIFilmPanel extends UIDataDashboardPanel<Film> implements IFlightSu
 
         this.updateLogic(context);
 
-        int color = BBSSettings.primaryColor.get();
-
-        this.area.render(context.batcher, BBSSettings.editorBackgroundColor());
+        this.area.render(context.batcher, BBSSettings.baseSurface());
 
         if (this.editor.isVisible())
         {
             this.preview.area.render(context.batcher, Colors.A75);
         }
 
-        super.render(context);
+        if (this.getData() == null)
+        {
+            this.openOverlay.area.copy(this.openFilmMenu.area);
+        }
+
+        BBSSettings.lightInputs = true;
+
+        try
+        {
+            super.render(context);
+        }
+        finally
+        {
+            BBSSettings.lightInputs = false;
+        }
 
         if (this.entered)
         {

@@ -113,7 +113,11 @@ public class UIDataTabElement extends UIClickable<UIDataTabElement>
 
         if (active)
         {
-            context.batcher.box(this.area.x, this.area.y, ex, this.area.ey(), BBSSettings.editorBackgroundColor());
+            context.batcher.box(this.area.x, this.area.y, ex, this.area.ey(), BBSSettings.baseSurface());
+        }
+        else if (hover)
+        {
+            context.batcher.box(this.area.x, this.area.y, ex, this.area.ey(), BBSSettings.color(BBSSettings.raisedSurface(), Colors.A25));
         }
 
         FontRenderer font = context.batcher.getFont();

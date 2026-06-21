@@ -11,7 +11,6 @@ import mchorse.bbs_mod.settings.values.core.ValueGroup;
 import mchorse.bbs_mod.settings.values.ui.ValueVideoSettings;
 import mchorse.bbs_mod.ui.UIKeys;
 import mchorse.bbs_mod.ui.framework.UIContext;
-import mchorse.bbs_mod.ui.framework.background.UIOrbBackground;
 import mchorse.bbs_mod.ui.framework.elements.UIElement;
 import mchorse.bbs_mod.ui.framework.elements.UIScrollView;
 import mchorse.bbs_mod.ui.framework.elements.buttons.UIClickable;
@@ -318,16 +317,6 @@ public class UISettingsOverlayPanel extends UIOverlayPanel
             return false;
         }
 
-        if (value == BBSSettings.flatBackgroundColor)
-        {
-            return false;
-        }
-
-        if (UIOrbBackground.isFS() && this.isFSHiddenValue(value))
-        {
-            return false;
-        }
-
         if (value == BBSSettings.editorPreviewCustomWidth || value == BBSSettings.editorPreviewCustomHeight)
         {
             return BBSSettings.editorPreviewSizeMode.get() == 1;
@@ -338,19 +327,6 @@ public class UISettingsOverlayPanel extends UIOverlayPanel
         }
 
         return true;
-    }
-
-    private boolean isFSHiddenValue(BaseValue value)
-    {
-        return value == BBSSettings.ambienceOrbsEnabled
-            || value == BBSSettings.ambienceOrbStyle
-            || value == BBSSettings.ambienceOrbBlur
-            || value == BBSSettings.ambienceOrbBrightness
-            || value == BBSSettings.ambienceOrbSpread
-            || value == BBSSettings.ambienceHue
-            || value == BBSSettings.ambienceSaturation
-            || value == BBSSettings.ambienceLightness
-            || value == BBSSettings.ambienceStrength;
     }
 
     @Override

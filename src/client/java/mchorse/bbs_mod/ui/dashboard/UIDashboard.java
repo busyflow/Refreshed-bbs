@@ -24,7 +24,6 @@ import mchorse.bbs_mod.ui.dashboard.utils.UIOrbitCamera;
 import mchorse.bbs_mod.ui.dashboard.utils.UIOrbitCameraKeys;
 import mchorse.bbs_mod.ui.film.UIFilmPanel;
 import mchorse.bbs_mod.ui.framework.UIBaseMenu;
-import mchorse.bbs_mod.ui.framework.background.UIThemeOverlayPanel;
 import mchorse.bbs_mod.ui.framework.UIRenderingContext;
 import mchorse.bbs_mod.ui.framework.elements.buttons.UIIcon;
 import mchorse.bbs_mod.ui.framework.elements.overlay.UIMessageOverlayPanel;
@@ -56,7 +55,6 @@ public class UIDashboard extends UIBaseMenu
 
     public UIIcon settings;
     public UIIcon selectors;
-    public UIIcon theme;
 
     /* Camera data */
     public final UIOrbitCamera orbitUI = new UIOrbitCamera();
@@ -109,15 +107,10 @@ public class UIDashboard extends UIBaseMenu
             UIOverlay.addOverlayRight(this.context, new UISelectorsOverlayPanel(), 240);
         });
         this.selectors.tooltip(UIKeys.SELECTORS_TITLE, Direction.TOP);
-        this.theme = new UIIcon(Icons.COLOR, (b) ->
-        {
-            UIOverlay.addOverlay(this.context, new UIThemeOverlayPanel(), 280, 370);
-        });
-        this.theme.tooltip(IKey.raw("Theme"), Direction.TOP);
         this.chalkboard = new UIChalkboard();
         this.chalkboard.full(this.getRoot());
 
-        this.panels.pinned.add(this.settings, this.selectors, this.theme);
+        this.panels.pinned.add(this.settings, this.selectors);
         this.getRoot().prepend(this.orbitUI);
         this.getRoot().add(this.orbitKeysUI);
         this.getRoot().add(this.chalkboard);

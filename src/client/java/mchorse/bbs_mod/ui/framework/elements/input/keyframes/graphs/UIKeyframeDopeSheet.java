@@ -867,16 +867,7 @@ public class UIKeyframeDopeSheet implements IUIKeyframeGraph
     @Override
     public void render(UIContext context)
     {
-        /* Layered render order:
-         *   1. Horizontal track bars (bottom-most)
-         *   2. Vertical grid lines + ruler labels
-         *   3. Playback cursor / current-tick line (above lines, below keyframes)
-         *   4. Ctrl/Alt/stacking preview overlay (the flashing ghost-keyframe)
-         *   5. Keyframe handles (top-most)
-         * This guarantees the cursor and the preview overlay both stay
-         * visible when horizontal lines are enabled, while keyframes remain
-         * above everything. */
-        this.renderThinLines(context);
+        this.renderLaneBands(context);
         this.renderGraph(context, false);
         this.renderGrid(context);
         this.renderTimelineGrid(context);
@@ -885,32 +876,30 @@ public class UIKeyframeDopeSheet implements IUIKeyframeGraph
         this.renderGraph(context, true);
     }
 
-    /**
-     * Thin, subtle hairlines (html dope-sheet style): a horizontal line under
-     * every track row spanning the whole width (track names + keyframe area),
-     * and a single vertical line separating the names from the keyframes.
-     * Gated behind the {@code keyframe_thin_lines} setting (Timeline section).
-     */
-    private void renderThinLines(UIContext context)
+    private void renderLaneBands(UIContext context)
     {
-        if (BBSSettings.keyframeThinLines != null && !BBSSettings.keyframeThinLines.get())
-        {
-            return;
-        }
-
-        Area area = this.keyframes.area;
-        int labelW = this.keyframes.getLabelWidth();
-        int hair = UIOrbBackground.isFlat() ? UIOrbBackground.getFlatColor(0xff) : BBSSettings.themedColor(Colors.setA(Colors.WHITE, 0.06F));
+        Area area = this.keyframes.graphArea;
         int th = Math.max(1, (int) this.trackHeight);
         int top = this.getDopeSheetY();
         int first = top + Math.max(0, (area.y - top + th - 1) / th) * th;
+        int row = Math.max(0, (first - top) / th);
+        int timelineBottom = TimelineRulerRenderer.getTimelineBottom(area);
 
-        for (int y = first; y <= area.ey(); y += th)
+        context.batcher.clip(area.x, timelineBottom, area.ex(), area.ey(), context);
+
+        for (int y = first; y < area.ey(); y += th, row++)
         {
-            context.batcher.box(area.x, y, area.ex(), y + 1, hair);
+            int surface = row % 2 == 0 ? BBSSettings.deepSurface() : BBSSettings.baseSurface();
+            int y1 = Math.max(y, timelineBottom);
+            int y2 = Math.min(y + th, area.ey());
+
+            if (y1 < y2)
+            {
+                context.batcher.box(area.x, y1, area.ex(), y2, surface);
+            }
         }
 
-        context.batcher.box(area.x + labelW, area.y, area.x + labelW + 1, area.ey(), hair);
+        context.batcher.unclip(context);
     }
 
     /**
@@ -942,82 +931,19 @@ public class UIKeyframeDopeSheet implements IUIKeyframeGraph
      */
     protected void renderGrid(UIContext context)
     {
-        boolean showVertical = BBSSettings.keyframeVerticalGrid == null || BBSSettings.keyframeVerticalGrid.get();
-
-        /* Draw horizontal grid */
         Area area = this.keyframes.graphArea;
-        int mult = this.keyframes.getXAxis().getMult();
-        int hx = this.keyframes.getDuration() / mult;
         int ht = (int) this.keyframes.fromGraphX(area.x);
+        int duration = this.keyframes.getDuration();
 
-        context.batcher.clip(area, context);
-
-        if (showVertical)
-        {
-            for (int j = Math.max(ht / mult, 0); j <= hx; j++)
-            {
-                int x = this.keyframes.toGraphX(j * mult);
-
-                if (x >= area.ex())
-                {
-                    break;
-                }
-
-                context.batcher.box(x, area.y, x + 1, area.ey(), BBSSettings.themedColor(Colors.setA(Colors.WHITE, 0.25F)));
-            }
-        }
-
-        /* Always mark the beginning (tick 0) with a vertical line, even when
-         * both the vertical and horizontal grids are disabled, so the start of
-         * the animation stays obvious. Slightly brighter than the grid lines. */
-        int zeroX = this.keyframes.toGraphX(0);
-
-        if (zeroX >= area.x && zeroX < area.ex())
-        {
-            context.batcher.box(zeroX, area.y, zeroX + 1, area.ey(), BBSSettings.themedColor(Colors.setA(Colors.WHITE, 0.35F)));
-        }
-
-        /* Minor tick marks inside the pitch-black ruler band */
-        this.keyframes.renderRulerTicks(context);
-
-        context.batcher.unclip(context);
-    }
-
-    /**
-     * Time labels for the ruler, drawn after the ruler band repaint (see
-     * {@link IUIKeyframeGraph#renderRulerLabels}) so every label — including
-     * the {@code 0} at the start — renders cleanly on top of the band in the
-     * same themed colour, instead of being partially covered / darkened.
-     */
-    @Override
-    public void renderRulerLabels(UIContext context)
-    {
-        Area area = this.keyframes.graphArea;
-
-        if (area.w <= 0)
-        {
-            return;
-        }
-
-        int mult = this.keyframes.getXAxis().getMult();
-        int hx = this.keyframes.getDuration() / mult;
-        int ht = (int) this.keyframes.fromGraphX(area.x);
-
-        context.batcher.clip(area, context);
-
-        for (int j = Math.max(ht / mult, 0); j <= hx; j++)
-        {
-            int x = this.keyframes.toGraphX(j * mult);
-
-            if (x >= area.ex())
-            {
-                break;
-            }
-
-            context.batcher.text(TimeUtils.formatTime(j * mult), x + 4, area.y + 4);
-        }
-
-        context.batcher.unclip(context);
+        TimelineRulerRenderer.render(
+            context,
+            area,
+            Math.max(ht, 0),
+            duration,
+            this.keyframes::toGraphX,
+            TimeUtils::formatTime,
+            this.keyframes::renderRuler
+        );
     }
 
     /**
@@ -1372,8 +1298,6 @@ public class UIKeyframeDopeSheet implements IUIKeyframeGraph
 
     private void renderGroup(UIContext context, BufferBuilder builder, Matrix4f matrix, Area area, UIKeyframeGroup group, int offset, int y, boolean handlesPhase)
     {
-        /* Group rows only contribute a horizontal track bar — nothing to draw
-         * during the handles pass. */
         if (handlesPhase)
         {
             return;
@@ -1384,33 +1308,12 @@ public class UIKeyframeDopeSheet implements IUIKeyframeGraph
             return;
         }
 
-        if (!showHorizontalLines())
-        {
-            return;
-        }
-
         boolean hover = area.isInside(context) && context.mouseY >= y && context.mouseY < y + this.trackHeight;
-        int my = y + (int) this.trackHeight / 2;
-        int cc = Colors.setA(group.color, hover ? 1F : 0.45F);
 
-        /* Render track bars (horizontal lines) */
-        builder.begin(VertexFormat.DrawMode.QUADS, VertexFormats.POSITION_COLOR);
-
-        context.batcher.fillRect(builder, matrix, area.x, my - 1, area.w, 2, cc, cc, cc, cc);
-
-        RenderSystem.enableBlend();
-        RenderSystem.setShader(GameRenderer::getPositionColorProgram);
-        BufferRenderer.drawWithGlobalProgram(builder.end());
-    }
-
-    /**
-     * Whether the per-track horizontal lines should be drawn in the dope sheet.
-     * Honours the "Toggle horizontal grid" context menu action and the
-     * {@code keyframeHorizontalGrid} setting it controls.
-     */
-    private static boolean showHorizontalLines()
-    {
-        return BBSSettings.keyframeHorizontalGrid == null || BBSSettings.keyframeHorizontalGrid.get();
+        if (hover)
+        {
+            context.batcher.box(area.x, y, area.ex(), y + (int) this.trackHeight, BBSSettings.color(BBSSettings.raisedSurface(), Colors.A25));
+        }
     }
 
     private void renderSheet(UIContext context, BufferBuilder builder, Matrix4f matrix, Area area, UIKeyframeSheet sheet, int offset, int y, boolean handlesPhase)
@@ -1429,15 +1332,7 @@ public class UIKeyframeDopeSheet implements IUIKeyframeGraph
 
         boolean hover = area.isInside(context) && context.mouseY >= y && context.mouseY < y + this.trackHeight;
         int my = y + (int) this.trackHeight / 2;
-        int trackColor = BBSSettings.darkMode.get() ? Colors.DARKER_GRAY : sheet.color;
-        int cc = Colors.setA(trackColor, hover ? 1F : 0.45F);
-
         int trackWidth = BBSSettings.editorTrackWidth.get();
-        /* Togglable horizontal track bars are drawn 6x thicker than the
-         * configured base width so they read as proper rows. The "same value"
-         * indicator below stays at the original thickness. */
-        int horizontalBarWidth = Math.max(1, Math.round(trackWidth * 6F));
-        boolean showHorizontal = showHorizontalLines();
 
         /* Each phase opens its own builder pass so the previous phase has
          * already been flushed to the GPU — this is what lets the Ctrl
@@ -1449,17 +1344,6 @@ public class UIKeyframeDopeSheet implements IUIKeyframeGraph
         if (!handlesPhase)
         {
             /* ---- BARS PASS ---- */
-
-            /* Render track bars (horizontal lines) */
-            if (showHorizontal)
-            {
-                context.batcher.fillRect(builder, matrix, area.x, my - horizontalBarWidth / 2, area.w, horizontalBarWidth, cc, cc, cc, cc);
-            }
-
-            /* The "form-changed" gradient separator was removed by user request —
-             * those white bands under the ruler are gone. Keyframe handles, the
-             * coloured per-channel track bar above and any text/label colour
-             * accents are untouched. */
 
             /* Render bars indicating same values + proximity warnings */
             for (int j = 1; j < keyframes.size(); j++)

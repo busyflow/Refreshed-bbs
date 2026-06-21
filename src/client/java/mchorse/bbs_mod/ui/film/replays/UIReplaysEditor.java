@@ -106,6 +106,9 @@ public class UIReplaysEditor extends UIElement {
 
     /* Keyframes */
     public UIKeyframeEditor keyframeEditor;
+    private UIClipsPanel actionTimeline;
+    private UIIcon actionsToggle;
+    private boolean actionsMode;
 
     /* Clips */
     private UIFilmPanel filmPanel;
@@ -531,10 +534,10 @@ public class UIReplaysEditor extends UIElement {
         expandPoseTabsButton.tooltip(UIKeys.FILM_REPLAY_EXPAND_POSE_TABS, Direction.RIGHT);
         this.iconBar.add(expandPoseTabsButton);
 
-        UIIcon actionEditorButton = new UIIcon(Icons.ACTION, b -> this.filmPanel.showPanel(this.filmPanel.actionEditor));
-
-        actionEditorButton.tooltip(UIKeys.FILM_OPEN_ACTION_EDITOR, Direction.RIGHT);
-        this.iconBar.add(actionEditorButton.marginLeft(8));
+        this.actionsToggle = new UIIcon(Icons.ACTION, b -> this.toggleActionsMode());
+        this.actionsToggle.iconColor(Colors.WHITE).hoverColor(Colors.WHITE).activeColor(Colors.WHITE);
+        this.actionsToggle.tooltip(UIKeys.FILM_OPEN_ACTION_EDITOR, Direction.RIGHT);
+        this.iconBar.add(this.actionsToggle.marginLeft(8));
 
         this.setCategory(ReplayCategory.PLAYER);
 
@@ -1434,22 +1437,70 @@ public class UIReplaysEditor extends UIElement {
     public void setTimelineVisible(boolean visible)
     {
         this.timelineVisible = visible;
-
-        if (this.keyframeEditor != null)
-        {
-            this.keyframeEditor.setTimelineVisible(visible);
-        }
+        this.updateTimelineModeVisibility();
     }
 
     public void setPropertiesVisible(boolean visible)
     {
         this.propertiesVisible = visible;
+        this.updateTimelineModeVisibility();
+    }
+
+    public void attachActionTimeline(UIClipsPanel actionTimeline)
+    {
+        this.actionTimeline = actionTimeline;
+        actionTimeline.relative(this).x(0).y(0).w(1F).h(1F);
+        this.add(actionTimeline);
+        this.bringBarToFront();
+        this.updateTimelineModeVisibility();
+    }
+
+    private void toggleActionsMode()
+    {
+        this.setActionsMode(!this.actionsMode);
+    }
+
+    public void setActionsMode(boolean actionsMode)
+    {
+        if (this.actionsMode == actionsMode)
+        {
+            return;
+        }
+
+        this.actionsMode = actionsMode;
+        this.updateTimelineModeVisibility();
+    }
+
+    private void updateTimelineModeVisibility()
+    {
+        boolean keyframes = !this.actionsMode;
 
         if (this.keyframeEditor != null)
         {
-            this.keyframeEditor.setPropertiesVisible(visible);
+            this.keyframeEditor.setTimelineVisible(this.timelineVisible && keyframes);
+            this.keyframeEditor.setPropertiesVisible(this.propertiesVisible && keyframes);
+        }
+
+        if (this.actionTimeline != null)
+        {
+            this.actionTimeline.setVisible((this.timelineVisible || this.propertiesVisible) && this.actionsMode);
+            this.actionTimeline.setTimelineVisible(this.timelineVisible && this.actionsMode);
+            this.actionTimeline.setPropertiesVisible(this.propertiesVisible && this.actionsMode);
         }
     }
+
+    private void bringBarToFront()
+    {
+        if (this.iconBar.getParent() != null)
+        {
+            this.iconBar.removeFromParent();
+        }
+
+        this.add(this.iconBar);
+    }
+
+    private void layoutActionsToggle()
+    {}
 
     public void pickForm(Form form, String bone) {
         UIReplaysEditorUtils.pickForm(this.keyframeEditor, this.filmPanel, form, bone);
@@ -1803,10 +1854,32 @@ public class UIReplaysEditor extends UIElement {
             && BBSSettings.editorReplayTabs.get()
                 && (this.keyframeEditor == null || !this.keyframeEditor.view.isEditing())
         );
+        this.actionsToggle.setVisible(this.timelineVisible && (this.keyframeEditor == null || !this.keyframeEditor.view.isEditing()));
 
         UIReplaysEditorUtils.configureFilmHotkeyDrag(this.filmPanel, context);
+        this.renderActionsToggleBackground(context);
 
         super.render(context);
+    }
+
+    private void renderActionsToggleBackground(UIContext context)
+    {
+        if (this.actionsToggle == null || !this.actionsToggle.isVisible())
+        {
+            return;
+        }
+
+        int color = this.actionsMode
+            ? BBSSettings.primaryColor(Colors.A100)
+            : BBSSettings.raisedSurface();
+
+        if (!this.actionsMode && this.actionsToggle.area.isInside(context.mouseX, context.mouseY))
+        {
+            color = BBSSettings.primaryColor(Colors.A75);
+        }
+
+        this.actionsToggle.area.render(context.batcher, color);
+        this.actionsToggle.area.render(context.batcher, BBSSettings.dividerColor(), 1);
     }
 
     @Override

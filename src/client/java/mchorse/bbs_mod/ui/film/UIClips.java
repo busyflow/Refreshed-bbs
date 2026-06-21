@@ -14,9 +14,7 @@ import mchorse.bbs_mod.film.replays.Replay;
 import mchorse.bbs_mod.forms.forms.Form;
 import mchorse.bbs_mod.graphics.window.Window;
 import mchorse.bbs_mod.l10n.keys.IKey;
-import mchorse.bbs_mod.BBSMod;
 import mchorse.bbs_mod.resources.Link;
-import mchorse.bbs_mod.ui.film.clips.UIClipPalette;
 import mchorse.bbs_mod.ui.Keys;
 import mchorse.bbs_mod.ui.UIKeys;
 import mchorse.bbs_mod.ui.film.clips.renderer.IUIClipRenderer;
@@ -26,7 +24,6 @@ import mchorse.bbs_mod.ui.framework.elements.UIElement;
 import mchorse.bbs_mod.ui.framework.elements.buttons.UIIcon;
 import mchorse.bbs_mod.ui.framework.elements.utils.Batcher2D;
 import mchorse.bbs_mod.ui.framework.elements.utils.FontRenderer;
-import mchorse.bbs_mod.ui.framework.background.UIOrbBackground;
 import mchorse.bbs_mod.ui.utils.Area;
 import mchorse.bbs_mod.ui.utils.Scale;
 import mchorse.bbs_mod.ui.utils.Scroll;
@@ -52,9 +49,7 @@ import java.util.Collection;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashSet;
-import java.util.IdentityHashMap;
 import java.util.List;
-import java.util.Map;
 import java.util.Set;
 import java.util.function.Supplier;
 import java.util.stream.IntStream;
@@ -66,18 +61,8 @@ public class UIClips extends UIElement
     public static final IKey KEYS_CATEGORY = UIKeys.CAMERA_EDITOR_KEYS_CLIPS_TITLE;
 
     private static final int MARGIN = 10;
-    private static final int DEFAULT_LAYERS = 9;
     private static final int LAYER_HEIGHT_MIN = 12;
     private static final int LAYER_HEIGHT_MAX = 48;
-
-    /** Height of the pitch-black ruler band rendered at the top of the timeline. */
-    public static final int RULER_HEIGHT = 22;
-    /** Length of the major tick mark inside the ruler band. */
-    public static final int RULER_MAJOR_TICK = 10;
-    /** Length of the minor tick mark inside the ruler band. */
-    public static final int RULER_MINOR_TICK = 5;
-    /** Pitch-black colour used as the ruler background. */
-    public static final int RULER_COLOR = 0xff050505;
 
     private static final Area CLIP_AREA = new Area();
 
@@ -111,11 +96,13 @@ public class UIClips extends UIElement
 
     /* Embedded view */
     private UIIcon embeddedClose;
-    private UIIcon addClipButton;
     private UIElement embedded;
 
     private Vector3i addPreview;
-    private int layers = DEFAULT_LAYERS;
+    private int layers;
+    /** Set when a film is opened so the clip layers get centred vertically on the
+     *  next render — the scroll area only has a real size once laid out. */
+    private boolean centerScrollOnRender;
 
     private UIClipRenderers renderers = new UIClipRenderers();
 
@@ -128,24 +115,6 @@ public class UIClips extends UIElement
 
     private int layerHeight = 20;
 
-    /* ------------------------------------------------------------------ *
-     * Cross-replay mirror state.
-     *
-     * When the action-clip editor is wired up by {@link UIReplaysEditor}
-     * in grid-view mode with a multi-replay selection, the provider is
-     * set so that newly-added clips are also copied into the other
-     * selected replays' actions tracks. The mirror map remembers, per
-     * source clip on this {@code clips}, which mirror clip lives in
-     * each peer {@link Clips} — used both to propagate live edits and
-     * to remove the mirror clips when the source is removed. The guard
-     * prevents the post-notify cascade from {@code mirror.copy(source)}
-     * from triggering a second pass back into the listener.
-     * ------------------------------------------------------------------ */
-
-    private Supplier<List<Clips>> mirrorClipsProvider;
-    private final Map<Clip, Map<Clips, Clip>> mirrorMap = new IdentityHashMap<>();
-    private boolean mirroringInProgress;
-
     /**
      * Render cursor that displays the full duration of the camera work,
      * and also current tick within the camera work.
@@ -155,28 +124,26 @@ public class UIClips extends UIElement
         /* Draw the marker */
         FontRenderer font = context.batcher.getFont();
         int width = font.getWidth(label) + 3;
+        int color = BBSSettings.primaryColor.get();
 
-        /* The playhead line uses the SAME deep accent as the tick-label chip
-         * below it (across every theme) — previously it used the brighter
-         * accent, so the line read noticeably lighter than its own chip. */
-        int lineColor = Colors.A100 | UIOrbBackground.getAccentDeep();
-
-        /* The crisp 2px playhead line */
-        context.batcher.box(x, area.y, x + 2, area.ey(), lineColor);
+        context.batcher.box(x, area.y, x + 1, area.ey(), color | Colors.A100);
 
         /* Move the tick line left, so it won't overflow the timeline */
-        if (x + 2 + width > area.ex())
+        if (x + 1 + width > area.ex())
         {
             x -= width + 1;
         }
 
-        /* Draw the tick label using the deep accent chip */
-        context.batcher.textCard(label, x + 4, area.ey() - 2 - font.getHeight(), Colors.WHITE, Colors.setA(Colors.A100 | UIOrbBackground.getAccentDeep(), 0.9F), 2);
+        /* Draw the tick label */
+        context.batcher.textCard(label, x + 3, area.ey() - 2 - font.getHeight(), Colors.WHITE, Colors.setA(color, 0.78F), 2);
     }
 
     public UIClips(IUIClipsDelegate delegate, IFactory<Clip, ClipFactoryData> factory)
     {
         super();
+
+        this.vertical.smoothScrolling(() -> !BBSSettings.scrollingDisableSmoothnessInEditors.get());
+        this.vertical.wheelScrollStep(this::getLayerHeight);
 
         this.copyPasteController = new UICopyPasteController(PresetManager.CLIPS, "_CopyClips")
             .supplier(this::copyClips)
@@ -189,15 +156,6 @@ public class UIClips extends UIElement
         this.embeddedClose = new UIIcon(Icons.CLOSE, (b) -> this.embedView(null));
         this.embeddedClose.relative(this);
 
-        /* Quick-add clip palette trigger — only on the camera timeline. */
-        if (factory == BBSMod.getFactoryCameraClips())
-        {
-            this.addClipButton = new UIIcon(Icons.ADD, (b) -> this.openClipPalette());
-            this.addClipButton.tooltip(UIKeys.CAMERA_TIMELINE_PALETTE_OPEN);
-            this.addClipButton.relative(this).x(3).y(3).wh(16, 16);
-            this.add(this.addClipButton);
-        }
-
         this.context((menu) ->
         {
             UIContext context = this.getContext();
@@ -208,40 +166,12 @@ public class UIClips extends UIElement
             menu.custom(new UIPresetContextMenu(this.copyPasteController, mouseX, mouseY)
                 .labels(UIKeys.CAMERA_TIMELINE_CONTEXT_COPY, UIKeys.CAMERA_TIMELINE_CONTEXT_PASTE));
 
-            menu.action(Icons.LINE, UIKeys.CAMERA_TIMELINE_CONTEXT_TOGGLE_VERTICAL_GRID, () ->
-            {
-                if (BBSSettings.cameraVerticalGrid != null)
-                {
-                    BBSSettings.cameraVerticalGrid.toggle();
-                }
-            });
-
-            if (this.factory == BBSMod.getFactoryCameraClips())
-            {
-                menu.action(Icons.GALLERY, UIKeys.CAMERA_TIMELINE_PALETTE_OPEN, this::openClipPalette);
-            }
-
-            if (this.fromManagedLayerY(mouseY) < 0)
+            if (this.fromLayerY(mouseY) < 0)
             {
                 return;
             }
 
-            /* Primary "Add" drops the new clip right where the cursor is
-             * (the tick + layer under the mouse), so a clip appears exactly
-             * where you click. "Add at playhead" keeps the old at-the-tick
-             * behaviour as a secondary option. */
-            menu.action(Icons.ADD, UIKeys.CAMERA_TIMELINE_CONTEXT_ADD, () -> this.showAddsAtCursor(context, mouseX, mouseY));
-            menu.action(Icons.SHIFT_TO, UIKeys.CAMERA_TIMELINE_CONTEXT_ADD_AT_TICK, () -> this.showAddsAtTick(context, mouseX, mouseY));
-
-            if (this.delegate.getClip() != null)
-            {
-                menu.action(Icons.UPLOAD, UIKeys.CAMERA_TIMELINE_CONTEXT_ADD_ON_TOP, this::showAddsOnTop);
-            }
-
-            if (this.factory.getKeys().contains(Link.bbs("keyframe")))
-            {
-                menu.action(Icons.EDITOR, UIKeys.CAMERA_TIMELINE_CONTEXT_FROM_PLAYER_RECORDING, () -> this.fromReplay(mouseX, mouseY));
-            }
+            menu.action(Icons.ADD, UIKeys.CAMERA_TIMELINE_CONTEXT_ADD, () -> this.showAdds(mouseX, mouseY));
 
             if (hasSelected)
             {
@@ -335,6 +265,27 @@ public class UIClips extends UIElement
 
     /* Tools */
 
+    private void showAdds(int mouseX, int mouseY)
+    {
+        UIContext context = this.getContext();
+
+        context.replaceContextMenu((add) ->
+        {
+            add.action(Icons.CURSOR, UIKeys.CAMERA_TIMELINE_CONTEXT_ADD_AT_CURSOR, () -> this.showAddsAtCursor(context, mouseX, mouseY));
+            add.action(Icons.SHIFT_TO, UIKeys.CAMERA_TIMELINE_CONTEXT_ADD_AT_TICK, () -> this.showAddsAtTick(context, mouseX, mouseY));
+
+            if (this.delegate.getClip() != null)
+            {
+                add.action(Icons.UPLOAD, UIKeys.CAMERA_TIMELINE_CONTEXT_ADD_ON_TOP, this::showAddsOnTop);
+            }
+
+            if (this.factory.getKeys().contains(Link.bbs("keyframe")))
+            {
+                add.action(Icons.EDITOR, UIKeys.CAMERA_TIMELINE_CONTEXT_FROM_PLAYER_RECORDING, () -> this.fromReplay(mouseX, mouseY));
+            }
+        });
+    }
+
     private void showAddsAtCursor()
     {
         UIContext context = this.getContext();
@@ -344,7 +295,7 @@ public class UIClips extends UIElement
 
     private void showAddsAtCursor(UIContext context, int mouseX, int mouseY)
     {
-        this.showAddClips(context, this.checkSize(this.fromGraphX(mouseX), this.fromManagedLayerY(mouseY), BBSSettings.getDefaultDuration()));
+        this.showAddClips(context, this.checkSize(this.fromGraphX(mouseX), this.fromLayerY(mouseY), BBSSettings.getDefaultDuration()));
     }
 
     private void showAddsAtTick()
@@ -356,7 +307,7 @@ public class UIClips extends UIElement
 
     private void showAddsAtTick(UIContext context, int mouseX, int mouseY)
     {
-        this.showAddClips(context, this.checkSize(this.delegate.getCursor(), this.fromManagedLayerY(mouseY), BBSSettings.getDefaultDuration()));
+        this.showAddClips(context, this.checkSize(this.delegate.getCursor(), this.fromLayerY(mouseY), BBSSettings.getDefaultDuration()));
     }
 
     private void showAddsOnTop()
@@ -456,200 +407,7 @@ public class UIClips extends UIElement
         clip.duration.set(duration);
 
         this.clips.addClip(clip);
-        this.registerMirrors(clip);
         this.pickClip(clip);
-    }
-
-    /** Playhead tick (used by the clip palette's "adds at frame N"). */
-    public int getPlayhead()
-    {
-        return this.delegate.getCursor();
-    }
-
-    /** Open the quick-add clip palette centered, with a frosted focus backdrop. */
-    public void openClipPalette()
-    {
-        UIContext context = this.getContext();
-
-        if (context != null && this.factory == BBSMod.getFactoryCameraClips())
-        {
-            UIClipPalette.open(context, this);
-        }
-    }
-
-    /**
-     * Add a clip of the given type at the playhead, on the first layer with
-     * room for a full-duration clip. Returns false when the type isn't
-     * registered or no layer has room. Used by {@link UIClipPalette}.
-     */
-    public boolean addClipAtPlayhead(Link type)
-    {
-        if (!this.factory.getKeys().contains(type))
-        {
-            return false;
-        }
-
-        int tick = this.delegate.getCursor();
-        int duration = BBSSettings.getDefaultDuration();
-
-        for (int layer = 0; layer < 64; layer++)
-        {
-            Vector3i placement = this.checkSize(tick, layer, duration);
-
-            if (placement != null && placement.z == duration)
-            {
-                this.addClip(type, placement.x, placement.y, placement.z);
-                return true;
-            }
-        }
-
-        return false;
-    }
-
-    /**
-     * Configure the supplier that returns the other {@link Clips} tracks
-     * this editor should mirror clip additions / edits / removals to. The
-     * supplier is queried fresh at each operation so it reflects the
-     * current cross-replay selection.
-     *
-     * <p>{@code null} disables mirroring (single-replay behaviour). Used
-     * by {@link UIReplaysEditor} to wire the action-clip editor up to
-     * the grid view's multi-replay selection.</p>
-     */
-    public void setMirrorClipsProvider(Supplier<List<Clips>> provider)
-    {
-        this.mirrorClipsProvider = provider;
-    }
-
-    /**
-     * Drop a copy of {@code source} into each peer {@link Clips} returned
-     * by {@link #mirrorClipsProvider} and remember the pairing so future
-     * edits to {@code source} propagate. Each pairing also installs a
-     * post-notify callback on {@code source} that mirrors any nested
-     * value change via {@code Clip.copy(source)}. Called from the
-     * single-clip add path and from {@link #addClipsForceAdd} (paste,
-     * convert, etc) so every "new clip on this {@code clips}" path
-     * benefits.
-     */
-    private void registerMirrors(Clip source)
-    {
-        if (source == null || this.mirrorClipsProvider == null)
-        {
-            return;
-        }
-
-        List<Clips> targets = this.mirrorClipsProvider.get();
-
-        if (targets == null || targets.isEmpty())
-        {
-            return;
-        }
-
-        Map<Clips, Clip> mirrorByClips = new IdentityHashMap<>();
-
-        for (Clips target : targets)
-        {
-            if (target == null || target == this.clips)
-            {
-                continue;
-            }
-
-            Clip copy = source.copy();
-            target.addClip(copy);
-            mirrorByClips.put(target, copy);
-        }
-
-        if (mirrorByClips.isEmpty())
-        {
-            return;
-        }
-
-        this.mirrorMap.put(source, mirrorByClips);
-
-        /* Edit-time mirror: any postNotify on a nested value bubbles to
-         * the clip-level callback. We then push the full source state
-         * into every still-attached mirror clip. The re-entrance guard
-         * stops the mirror's own postNotify chain (kicked off by copy)
-         * from re-entering this listener. The {@code containsClip}
-         * check skips peers the user has since removed manually. */
-        source.postCallback((value, flag) ->
-        {
-            if (this.mirroringInProgress)
-            {
-                return;
-            }
-
-            Map<Clips, Clip> mirrors = this.mirrorMap.get(source);
-
-            if (mirrors == null || mirrors.isEmpty())
-            {
-                return;
-            }
-
-            this.mirroringInProgress = true;
-
-            try
-            {
-                for (Map.Entry<Clips, Clip> entry : mirrors.entrySet())
-                {
-                    Clip mirror = entry.getValue();
-
-                    if (mirror == null)
-                    {
-                        continue;
-                    }
-
-                    /* Only sync into mirrors that are still attached to
-                     * their peer track — if the user deleted the mirror
-                     * clip directly (or replaced it via convert), we
-                     * silently drop that side of the pairing on the
-                     * next change. */
-                    if (this.containsClip(entry.getKey(), mirror))
-                    {
-                        mirror.copy(source);
-                    }
-                }
-            }
-            finally
-            {
-                this.mirroringInProgress = false;
-            }
-        });
-    }
-
-    /**
-     * Whether {@code clips} still hosts {@code clip} as one of its
-     * entries. Uses {@link Clips#getIndex} which is just an
-     * {@code indexOf} on the internal list — {@code -1} means the user
-     * removed the mirror clip out from under us.
-     */
-    private boolean containsClip(Clips clips, Clip clip)
-    {
-        return clips != null && clip != null && clips.getIndex(clip) >= 0;
-    }
-
-    /** Remove the mirror clips associated with {@code source} from their
-     *  peer tracks and forget the pairing. Used by the clip-removal paths
-     *  so a delete on the active track propagates to every selected
-     *  replay's track. */
-    private void removeMirrorsOf(Clip source)
-    {
-        Map<Clips, Clip> mirrors = this.mirrorMap.remove(source);
-
-        if (mirrors == null)
-        {
-            return;
-        }
-
-        for (Map.Entry<Clips, Clip> entry : mirrors.entrySet())
-        {
-            Clip mirror = entry.getValue();
-
-            if (mirror != null && this.containsClip(entry.getKey(), mirror))
-            {
-                entry.getKey().remove(mirror);
-            }
-        }
     }
 
     private MapType copyClips()
@@ -868,7 +626,7 @@ public class UIClips extends UIElement
                         )
                     );
 
-                    this.addClip(clip, this.fromGraphX(mouseX), this.fromManagedLayerY(mouseY), (int) size);
+                    this.addClip(clip, this.fromGraphX(mouseX), this.fromLayerY(mouseY), (int) size);
                 });
             }
         });
@@ -947,10 +705,6 @@ public class UIClips extends UIElement
 
         for (Clip clip : selectedClips)
         {
-            /* Mirror the removal across the selected replays' tracks so
-             * the user doesn't end up with orphaned mirror clips after
-             * deleting on the active replay. */
-            this.removeMirrorsOf(clip);
             this.clips.remove(clip);
         }
 
@@ -1222,20 +976,54 @@ public class UIClips extends UIElement
         this.clips = clips;
         this.addPreview = null;
 
-        /* Drop every cross-replay mirror pairing when the active track
-         * switches. Listeners installed on previously-active clips stay
-         * attached but no-op because the map lookup misses — keeps the
-         * mirror behaviour scoped to "while editing this replay's
-         * actions with this selection". */
-        this.mirrorMap.clear();
-        this.mirroringInProgress = false;
-
-        this.vertical.scrollToEnd();
-        this.vertical.updateTarget();
+        this.centerScrollOnRender = true;
         this.clearSelection();
         this.embedView(null);
 
         this.resetView();
+    }
+
+    /**
+     * Centre the clip layers vertically in the viewport. Clip lanes are laid out
+     * from the bottom up, so the previous end-scroll could leave clips on higher
+     * layers above the visible area when a film opens — this brings the occupied
+     * layers into the middle instead.
+     */
+    private void centerScroll()
+    {
+        if (this.clips == null)
+        {
+            return;
+        }
+
+        List<Clip> list = this.clips.get();
+
+        if (list.isEmpty())
+        {
+            this.vertical.scrollToEnd();
+            this.vertical.updateTarget();
+
+            return;
+        }
+
+        int minLayer = Integer.MAX_VALUE;
+        int maxLayer = 0;
+
+        for (Clip clip : list)
+        {
+            int layer = clip.layer.get();
+
+            minLayer = Math.min(minLayer, layer);
+            maxLayer = Math.max(maxLayer, layer);
+        }
+
+        /* The on-screen Y of layer L is (bottom - (L+1)*h + scrollSize - viewportH
+         * - scroll); putting the occupied band [minLayer, maxLayer] centre at the
+         * viewport centre resolves to this scroll value (setScroll clamps it). */
+        double scroll = this.vertical.scrollSize - (this.vertical.area.h + this.getLayerHeight() * (minLayer + maxLayer + 1)) / 2.0;
+
+        this.vertical.setScroll(scroll);
+        this.vertical.updateTarget();
     }
 
     private void resetView()
@@ -1271,13 +1059,6 @@ public class UIClips extends UIElement
         return (bottom - mouseY) / this.getLayerHeight();
     }
 
-    private int fromManagedLayerY(int mouseY)
-    {
-        int layer = this.fromLayerY(mouseY);
-
-        return layer >= 0 && layer < this.layers ? layer : -1;
-    }
-
     public int toLayerY(int layer)
     {
         int h = this.getLayerHeight();
@@ -1302,12 +1083,7 @@ public class UIClips extends UIElement
 
     public void updateLayers()
     {
-        this.layers = DEFAULT_LAYERS;
-
-        if (this.clips == null)
-        {
-            return;
-        }
+        this.layers = 20;
 
         for (Clip clip : this.clips.get())
         {
@@ -1699,6 +1475,12 @@ public class UIClips extends UIElement
     {
         this.updateScrollSize();
 
+        if (this.centerScrollOnRender)
+        {
+            this.centerScrollOnRender = false;
+            this.centerScroll();
+        }
+
         if (this.clips != null && !this.hasEmbeddedView())
         {
             this.vertical.drag(context);
@@ -1984,32 +1766,36 @@ public class UIClips extends UIElement
         Area area = this.area;
         int h = this.getLayerHeight();
         int leftEdge = this.toGraphX(0);
-        int bodyColor = BBSSettings.editorBackgroundColor();
-        int outsideColor = Colors.mulRGB(bodyColor, 0.55F);
+        int rulerBottom = TimelineRulerRenderer.getRulerBottom(area);
 
         if (leftEdge > this.area.x)
         {
-            batcher.flatBox(this.area.x, this.area.y, Math.min(leftEdge, this.area.ex()), this.area.ey(), outsideColor);
+            batcher.box(this.area.x, this.area.y, Math.min(leftEdge, this.area.ex()), this.area.ey(), BBSSettings.chromeSurface());
         }
 
-        /* Clip track body stays square — rounded corners would clip
-         * the clip blocks and the ruler band at the corners, which
-         * the user explicitly asked to leave flat. */
-        area.renderSquare(batcher, bodyColor);
+        area.render(batcher, BBSSettings.deepSurface());
+        batcher.clip(this.vertical.area.x, rulerBottom, this.vertical.area.ex(), this.vertical.area.ey(), context);
+
+        for (int i = 0; i < this.layers; i++)
+        {
+            int ly = this.toLayerY(i);
+
+            if (i % 2 != 0)
+            {
+                batcher.box(leftEdge, ly, this.area.ex(), ly + h, BBSSettings.baseSurface());
+            }
+        }
+
+        batcher.unclip(context);
         batcher.clip(this.area, context);
 
-        /* Vertical tick lines + labels span the full timeline height.
-         * The pitch-black ruler band itself is drawn later so clips on the top
-         * layer don't poke through the ruler. */
         this.renderTickMarkers(context, area.y, area.h);
 
         batcher.unclip(context);
-        batcher.clip(this.vertical.area, context);
+        batcher.clip(this.vertical.area.x, rulerBottom, this.vertical.area.ex(), this.vertical.area.ey(), context);
 
         if (BBSSettings.editorTimelineGrid.get())
         {
-            int rulerBottom = TimelineRulerRenderer.getRulerBottom(area);
-
             TimelineRulerRenderer.renderGrid(
                 context,
                 area,
@@ -2058,21 +1844,6 @@ public class UIClips extends UIElement
         batcher.unclip(context);
         batcher.clip(this.area, context);
 
-        /* Pitch-black ruler band on top of clips so clips never overlap labels */
-        this.renderRulerBackground(batcher, area);
-        this.renderTickLabels(context);
-        this.renderRulerTicks(batcher, area);
-
-        /* Crisp vertical marker at the very first tick (0) so the start of the
-         * camera work is always obvious, independent of the vertical-grid
-         * toggle. Drawn on top of the clips/ruler but under the playhead. */
-        int zeroX = this.toGraphX(0);
-
-        if (zeroX >= this.area.x && zeroX <= this.area.ex())
-        {
-            batcher.box(zeroX, area.y, zeroX + 1, area.ey(), Colors.setA(Colors.WHITE, 0.45F));
-        }
-
         String label = TimeUtils.formatTime(this.delegate.getCursor()) + "/" + TimeUtils.formatTime(this.clips.calculateDuration());
 
         renderCursor(context, label, area, this.toGraphX(this.delegate.getCursor()));
@@ -2101,12 +1872,7 @@ public class UIClips extends UIElement
     private int getClipHandle(Clip clip, UIContext context, int h)
     {
         Area clipArea = this.getClipArea(clip, CLIP_AREA, h);
-        /* Keep a generous central "move" zone so clips are easy to grab and
-         * drag instead of accidentally resizing. The resize handles only
-         * appear on wide-enough clips and never eat more than the outer
-         * quarter of each side; very short clips become all-move. (Hold Ctrl
-         * to force-move anywhere regardless of width.) */
-        int separation = clipArea.w < 16 ? 0 : Math.min(clipArea.w / 4, 6);
+        int separation = Math.min(clipArea.w / 2, 5);
 
         if (clipArea.isInside(context))
         {
@@ -2145,108 +1911,21 @@ public class UIClips extends UIElement
     }
 
     /**
-     * Render tick markers that help orient within camera work — vertical lines
-     * span the full height while labels are drawn separately so they can sit on
-     * top of the ruler band. The vertical lines themselves are gated on the
-     * "Toggle vertical grid" setting (BBSSettings.cameraVerticalGrid).
+     * Render tick markers that help orient within camera work.
      */
     private void renderTickMarkers(UIContext context, int y, int h)
     {
-        if (BBSSettings.cameraVerticalGrid != null && !BBSSettings.cameraVerticalGrid.get())
-        {
-            return;
-        }
-
-        int mult = this.scale.getMult() * 2;
         int start = (int) this.scale.getMinValue();
-        int end = (int) this.scale.getMaxValue();
-        int max = Integer.MAX_VALUE;
+        int duration = this.clips.calculateDuration();
 
-        start -= start % mult;
-        end -= end % mult;
-
-        start = MathUtils.clamp(start, 0, max);
-        end = MathUtils.clamp(end, mult, max);
-
-        for (int j = start; j <= end; j += mult)
-        {
-            int xx = this.toGraphX(j);
-
-            context.batcher.box(xx, y, xx + 1, y + h, Colors.setA(Colors.WHITE, 0.2F));
-        }
-    }
-
-    /**
-     * Render only the textual tick labels — drawn after the ruler so they sit
-     * on top of the pitch-black band rather than under stacked clips.
-     */
-    private void renderTickLabels(UIContext context)
-    {
-        int mult = this.scale.getMult() * 2;
-        int start = (int) this.scale.getMinValue();
-        int end = (int) this.scale.getMaxValue();
-        int max = Integer.MAX_VALUE;
-
-        start -= start % mult;
-        end -= end % mult;
-
-        start = MathUtils.clamp(start, 0, max);
-        end = MathUtils.clamp(end, mult, max);
-
-        for (int j = start; j <= end; j += mult)
-        {
-            int xx = this.toGraphX(j);
-            String value = TimeUtils.formatTime(j);
-
-            context.batcher.textShadow(value, xx + 3, this.area.y + 4, Colors.WHITE);
-        }
-    }
-
-    /**
-     * Pitch-black background for the ruler band at the top of the timeline.
-     */
-    private void renderRulerBackground(Batcher2D batcher, Area area)
-    {
-        if (area.w <= 0)
-        {
-            return;
-        }
-
-        batcher.flatBox(area.x, area.y, area.ex(), area.y + RULER_HEIGHT, RULER_COLOR);
-        batcher.flatBox(area.x, area.y + RULER_HEIGHT, area.ex(), area.y + RULER_HEIGHT + 1, Colors.setA(Colors.WHITE, 0.08F));
-    }
-
-    /**
-     * Minor/major tick marks rendered inside the ruler band.
-     */
-    private void renderRulerTicks(Batcher2D batcher, Area area)
-    {
-        if (area.w <= 0)
-        {
-            return;
-        }
-
-        int mult = Math.max(1, this.scale.getMult() * 2);
-        int minorMult = Math.max(1, mult / 5);
-        int startTick = (int) Math.floor(this.scale.from(area.x));
-        int endTick = (int) Math.ceil(this.scale.from(area.ex()));
-
-        startTick -= startTick % minorMult;
-
-        int rulerBottom = area.y + RULER_HEIGHT;
-
-        for (int t = startTick; t <= endTick; t += minorMult)
-        {
-            int x = this.toGraphX(t);
-
-            if (x < area.x) continue;
-            if (x > area.ex()) break;
-
-            boolean major = (t % mult) == 0;
-            int tickH = major ? RULER_MAJOR_TICK : RULER_MINOR_TICK;
-
-            batcher.box(x, rulerBottom - tickH, x + 1, rulerBottom, Colors.setA(Colors.WHITE, major ? 0.75F : 0.4F));
-        }
+        TimelineRulerRenderer.render(
+            context,
+            this.area,
+            start,
+            duration,
+            this::toGraphX,
+            TimeUtils::formatTime
+        );
     }
 
     /**
@@ -2256,7 +1935,7 @@ public class UIClips extends UIElement
     {
         if (this.selecting)
         {
-            context.batcher.normalizedBox(this.lastX, this.lastY, context.mouseX, context.mouseY, Colors.setA(BBSSettings.primaryColor(Colors.A100), 0.25F));
+            context.batcher.normalizedBox(this.lastX, this.lastY, context.mouseX, context.mouseY, BBSSettings.accentOverlay(Colors.A25));
         }
     }
 
@@ -2289,6 +1968,39 @@ public class UIClips extends UIElement
             context.batcher.box(maxX - 1, y, maxX, this.area.ey(), color);
         }
     }
+
+    public int getPlayhead()
+    {
+        return this.delegate.getCursor();
+    }
+
+    public boolean addClipAtPlayhead(Link type)
+    {
+        if (!this.factory.getKeys().contains(type))
+        {
+            return false;
+        }
+
+        int tick = this.delegate.getCursor();
+        int duration = BBSSettings.getDefaultDuration();
+
+        for (int layer = 0; layer < 64; layer++)
+        {
+            Vector3i placement = this.checkSize(tick, layer, duration);
+
+            if (placement != null && placement.z == duration)
+            {
+                this.addClip(type, placement.x, placement.y, placement.z);
+
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    public void setMirrorClipsProvider(Supplier<List<Clips>> provider)
+    {}
 
     private record Anchor(int clipIndex, boolean isLeft, int graphX)
     {}

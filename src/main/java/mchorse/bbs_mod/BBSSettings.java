@@ -27,17 +27,34 @@ import mchorse.bbs_mod.utils.keyframes.KeyframeShape;
 
 public class BBSSettings {
 
-	public static final int FS_PRIMARY_COLOR = 0xff3242;
-	public static final int FS_BACKDROP_SURFACE = 0x101217;
-	public static final int FS_CHROME_SURFACE = 0x111316;
-	public static final int FS_BASE_SURFACE = 0x171a1f;
-	public static final int FS_RAISED_SURFACE = 0x1d2127;
-	public static final int FS_DEEP_SURFACE = 0x0f1217;
-	public static final int FS_DIVIDER_COLOR = 0x30353d;
+	private static final int LIGHT_THEME = 0;
+	private static final int DARK_THEME = 1;
+	private static final int DEFAULT_THEME = DARK_THEME;
 	private static final float DEFAULT_BACKGROUND_BRIGHTNESS = 1F;
 	private static final float MIN_BACKGROUND_BRIGHTNESS = 0.5F;
 	private static final float MAX_BACKGROUND_BRIGHTNESS = 1.5F;
+	private static final float IDENTITY_BRIGHTNESS = 1F;
 	private static final float BRIGHTNESS_EPSILON = 0.001F;
+	private static final int DEFAULT_PRIMARY_COLOR = 0xff3242;
+	private static final int LIGHT_CHROME_SURFACE = 0xffe6e9ef;
+	private static final int DARK_CHROME_SURFACE = 0xff111316;
+	private static final int LIGHT_BASE_SURFACE = 0xfff1f4f8;
+	private static final int DARK_BASE_SURFACE = 0xff171a1f;
+	private static final int LIGHT_RAISED_SURFACE = 0xfff8fafd;
+	private static final int DARK_RAISED_SURFACE = 0xff1d2127;
+	private static final int LIGHT_DEEP_SURFACE = 0xffdee4ed;
+	private static final int DARK_DEEP_SURFACE = 0xff0f1217;
+	private static final int LIGHT_DIVIDER_COLOR = 0xffc2cbd8;
+	private static final int DARK_DIVIDER_COLOR = 0xff30353d;
+
+	/* Compatibility aliases for Stolen-Art-only code. They resolve to BBS FS' dark theme values. */
+	public static final int FS_PRIMARY_COLOR = DEFAULT_PRIMARY_COLOR;
+	public static final int FS_BACKDROP_SURFACE = DARK_CHROME_SURFACE & Colors.RGB;
+	public static final int FS_CHROME_SURFACE = DARK_CHROME_SURFACE & Colors.RGB;
+	public static final int FS_BASE_SURFACE = DARK_BASE_SURFACE & Colors.RGB;
+	public static final int FS_RAISED_SURFACE = DARK_RAISED_SURFACE & Colors.RGB;
+	public static final int FS_DEEP_SURFACE = DARK_DEEP_SURFACE & Colors.RGB;
+	public static final int FS_DIVIDER_COLOR = DARK_DIVIDER_COLOR & Colors.RGB;
 
 	/** Legacy setting id kept so old configs load; theme slot 4 is now FS. */
 	public static final int FLAT_BACKDROP_COLOR = FS_BACKDROP_SURFACE;
@@ -71,6 +88,7 @@ public class BBSSettings {
 	public static ValueInt interfaceRoundness;
 	public static ValueBoolean codexRounding;
 	public static ValueInt tooltipStyle;
+	public static ValueInt theme;
 	public static ValueFloat fov;
 	public static ValueBoolean hsvColorPicker;
 	public static ValueBoolean forceQwerty;
@@ -131,6 +149,7 @@ public class BBSSettings {
 	public static ValueFloat scrollingSensitivity;
 	public static ValueFloat scrollingSensitivityHorizontal;
 	public static ValueBoolean scrollingSmoothness;
+	public static ValueBoolean scrollingDisableSmoothnessInEditors;
 
 	public static ValueBoolean multiskinMultiThreaded;
 
@@ -267,7 +286,19 @@ public class BBSSettings {
 	}
 
 	public static int primaryColor(int alpha) {
-		return (isFSTheme() ? FS_PRIMARY_COLOR : primaryColor.get()) | alpha;
+		return withAlpha(primaryColor == null ? DEFAULT_PRIMARY_COLOR : primaryColor.get(), alpha);
+	}
+
+	public static boolean isLightTheme() {
+		return theme != null && theme.get() == LIGHT_THEME;
+	}
+
+	private static int withAlpha(int color, int alpha) {
+		return (color & Colors.RGB) | alpha;
+	}
+
+	private static int getThemeColor(int lightColor, int darkColor) {
+		return isLightTheme() ? lightColor : darkColor;
 	}
 
 	/**
@@ -280,13 +311,7 @@ public class BBSSettings {
 	}
 
 	public static int editorBackgroundColor(int alpha) {
-		if (isFSTheme()) {
-			return fsRaisedSurface();
-		}
-
-		int rgb = editorBackgroundColor == null ? 0x202024 : (editorBackgroundColor.get() & Colors.RGB);
-
-		return rgb | alpha;
+		return color(raisedSurface(), alpha);
 	}
 
 	public static int flatBackgroundColor(int alpha) {
@@ -294,15 +319,15 @@ public class BBSSettings {
 	}
 
 	public static boolean isFSTheme() {
-		return ambienceTheme != null && ambienceTheme.get() == 4;
+		return true;
 	}
 
 	public static boolean isFlatTheme() {
-		return isFSTheme();
+		return true;
 	}
 
 	public static int fsPrimaryColor() {
-		return FS_PRIMARY_COLOR;
+		return DEFAULT_PRIMARY_COLOR;
 	}
 
 	public static int fsBackdropSurface() {
@@ -310,43 +335,43 @@ public class BBSSettings {
 	}
 
 	public static int fsBackdropSurface(int alpha) {
-		return FS_BACKDROP_SURFACE | alpha;
+		return color(chromeSurface(), alpha);
 	}
 
 	public static int fsChromeSurface() {
-		return FS_CHROME_SURFACE | Colors.A100;
+		return chromeSurface();
 	}
 
 	public static int fsBaseSurface() {
-		return FS_BASE_SURFACE | Colors.A100;
+		return baseSurface();
 	}
 
 	public static int fsRaisedSurface() {
-		return FS_RAISED_SURFACE | Colors.A100;
+		return raisedSurface();
 	}
 
 	public static int fsDeepSurface() {
-		return FS_DEEP_SURFACE | Colors.A100;
+		return deepSurface();
 	}
 
 	public static int fsDividerColor() {
-		return FS_DIVIDER_COLOR | Colors.A100;
+		return dividerColor();
 	}
 
 	public static int chromeSurface() {
-		return applyBackgroundBrightness(FS_CHROME_SURFACE | Colors.A100);
+		return getThemeSurface(LIGHT_CHROME_SURFACE, DARK_CHROME_SURFACE);
 	}
 
 	public static int baseSurface() {
-		return applyBackgroundBrightness(FS_BASE_SURFACE | Colors.A100);
+		return getThemeSurface(LIGHT_BASE_SURFACE, DARK_BASE_SURFACE);
 	}
 
 	public static int raisedSurface() {
-		return applyBackgroundBrightness(FS_RAISED_SURFACE | Colors.A100);
+		return getThemeSurface(LIGHT_RAISED_SURFACE, DARK_RAISED_SURFACE);
 	}
 
 	public static int deepSurface() {
-		return applyBackgroundBrightness(FS_DEEP_SURFACE | Colors.A100);
+		return getThemeSurface(LIGHT_DEEP_SURFACE, DARK_DEEP_SURFACE);
 	}
 
 	public static boolean lightInputs = false;
@@ -356,11 +381,11 @@ public class BBSSettings {
 	}
 
 	public static int dividerColor() {
-		return FS_DIVIDER_COLOR | Colors.A100;
+		return getThemeColor(LIGHT_DIVIDER_COLOR, DARK_DIVIDER_COLOR);
 	}
 
 	public static int color(int color, int alpha) {
-		return (color & Colors.RGB) | alpha;
+		return withAlpha(color, alpha);
 	}
 
 	public static int accentOverlay(int alpha) {
@@ -374,7 +399,7 @@ public class BBSSettings {
 	private static int applyBackgroundBrightness(int color) {
 		float brightness = MathUtils.clamp(getBackgroundBrightnessFactor(), MIN_BACKGROUND_BRIGHTNESS, MAX_BACKGROUND_BRIGHTNESS);
 
-		if (Math.abs(brightness - DEFAULT_BACKGROUND_BRIGHTNESS) < BRIGHTNESS_EPSILON) {
+		if (Math.abs(brightness - IDENTITY_BRIGHTNESS) < BRIGHTNESS_EPSILON) {
 			return color;
 		}
 
@@ -403,6 +428,10 @@ public class BBSSettings {
 		return a | (r << 16) | (g << 8) | b;
 	}
 
+	private static int getThemeSurface(int lightColor, int darkColor) {
+		return applyBackgroundBrightness(getThemeColor(lightColor, darkColor));
+	}
+
 	public static int fsPanelShadowOpaqueColor() {
 		return Colors.A25 | FS_PRIMARY_COLOR;
 	}
@@ -412,15 +441,11 @@ public class BBSSettings {
 	}
 
 	public static int panelShadowOpaqueColor() {
-		int color = primaryColor == null ? FS_PRIMARY_COLOR : primaryColor.get();
-
-		return Colors.A25 | (color & Colors.RGB);
+		return Colors.A25 | (primaryColor == null ? DEFAULT_PRIMARY_COLOR : primaryColor.get());
 	}
 
 	public static int panelShadowTransparentColor() {
-		int color = primaryColor == null ? FS_PRIMARY_COLOR : primaryColor.get();
-
-		return Colors.setA(color, 0F);
+		return Colors.setA(primaryColor == null ? DEFAULT_PRIMARY_COLOR : primaryColor.get(), 0F);
 	}
 
 	/** The user-chosen Flat base colour — the lighter of the two flat surfaces
@@ -484,62 +509,12 @@ public class BBSSettings {
 		}
 	}
 
-	/**
-	 * Returns {@code color} unchanged in dark mode (the default). In light
-	 * theme mode, inverts approximately-grayscale tones (R, G, B within 8
-	 * of each other). Snap windows push near-white text to pure black and
-	 * near-black tones to pure white, so the colour pass is clean without
-	 * stranding text at "almost black". Saturated coloured tints (red,
-	 * green, blue, magenta, primary accent, etc.) survive unchanged.
-	 *
-	 * <p>Only called from the text chokepoint in {@code Batcher2D} now —
-	 * box / icon / gradient draws no longer route through here. That
-	 * keeps the light theme deliberately minimal: only text colour
-	 * changes, the rest of the UI keeps its dark-theme look. The
-	 * suppress counter ({@link #pushSuppressTheming}) lets widgets
-	 * (notably {@code UIButton}) opt their own labels out of the
-	 * inversion so button text stays white against the button's
-	 * unchanged dark background.
-	 *
-	 * <p>Alpha is always preserved. Tolerant of the setting being null
-	 * (e.g. before settings registration) so very early UI draws can't
-	 * NPE.
-	 */
 	public static int themedColor(int color) {
-		/* Light mode is either the Daylight theme (lightTheme flag) or a Flat
-		 * theme whose chosen base colour is light — both need text to flip dark. */
-		boolean light = lightTheme != null && lightTheme.get();
-
-		if (!light || themingSuppressDepth > 0) {
+		if (!isLightTheme() || themingSuppressDepth > 0) {
 			return color;
 		}
 
-		int a = (color >> 24) & 0xff;
-		int r = (color >> 16) & 0xff;
-		int g = (color >> 8) & 0xff;
-		int b = color & 0xff;
-
-		if (Math.abs(r - g) <= 8 && Math.abs(g - b) <= 8 && Math.abs(r - b) <= 8) {
-			int invR = 255 - r;
-			int invG = 255 - g;
-			int invB = 255 - b;
-
-			if (invR >= 200 && invG >= 200 && invB >= 200) {
-				invR = invG = invB = 255;
-			}
-			else if (invR <= 55 && invG <= 55 && invB <= 55) {
-				/* Pure-white text/elements become the html's dark navy --tx
-				 * (hsl 230 35% 12%) on the daylight theme rather than harsh
-				 * pure black, so labels read the same as the concept. */
-				invR = 0x14;
-				invG = 0x17;
-				invB = 0x29;
-			}
-
-			return (a << 24) | (invR << 16) | (invG << 8) | invB;
-		}
-
-		return color;
+		return (color & 0xFFFFFF) == 0xFFFFFF ? (color & 0xFF000000) : color;
 	}
 
 	/**
@@ -553,7 +528,7 @@ public class BBSSettings {
 	 * Icons keep their source color and are drawn without extra effects.
 	 */
 	public static int themedIcon(int color) {
-		return color;
+		return themedColor(color);
 	}
 
 	public static int getDefaultDuration() {
@@ -652,30 +627,8 @@ public class BBSSettings {
 		uniformScale = builder.getBoolean("uniform_scale", false);
 		clickSound = builder.getBoolean("click_sound", false);
 		editorClipAutoName = builder.getBoolean("clip_auto_name", true);
-		/* Extra appearance settings — kept reachable below the primary rows so
-		 * none of the user's customisations are lost in the reorganization. */
-		darkMode = builder.getBoolean("dark_mode", false);
-		lightTheme = builder.getBoolean("light_theme", false);
-		uiFont = builder.getString("ui_font", "minecraft:default");
-		uiFontSize = builder.getInt("ui_font_size", 100, 50, 200);
-		uiTextShadow = builder.getBoolean("ui_text_shadow", true);
-		uiUseSmoothFont = builder.getBoolean("ui_use_smooth_font", true);
-		editorBackgroundColor = builder.getInt("editor_background_color", 0x202024).color();
-		flatBackgroundColor = builder.getInt("flat_background_color", FLAT_BACKDROP_COLOR).color();
-		ambienceOrbsEnabled = builder.getBoolean("ambience_orbs_enabled", true);
-		ambienceOrbStyle = builder.getInt("ambience_orb_style", 0, 0, 1);
-		ambienceOrbBlur = builder.getInt("ambience_orb_blur", 55, 0, 100);
-		ambienceOrbBrightness = builder.getInt("ambience_orb_brightness", 75, 0, 100);
-		ambienceOrbSpread = builder.getInt("ambience_orb_spread", 100, 50, 200);
-		ambienceHue = builder.getInt("ambience_hue", 262, 0, 360);
-		ambienceSaturation = builder.getInt("ambience_saturation", 88, 20, 100);
-		ambienceLightness = builder.getInt("ambience_lightness", 63, 0, 100);
-		ambienceStrength = builder.getInt("ambience_strength", 85, 0, 100);
 		replayListGridView = builder.getBoolean("replay_list_grid_view", false);
 		replayListShowPreview = builder.getBoolean("replay_list_show_preview", true);
-		interfaceRoundness = builder.getInt("interface_roundness", 0, 0, 10);
-		codexRounding = builder.getBoolean("codex_rounding", true);
-		tooltipStyle = builder.getInt("tooltip_style", 1);
 		keyframeVerticalGrid = builder.getBoolean("keyframe_vertical_grid", true);
 		keyframeHorizontalGrid = builder.getBoolean("keyframe_horizontal_grid", true);
 		cameraVerticalGrid = builder.getBoolean("camera_vertical_grid", true);
@@ -698,12 +651,56 @@ public class BBSSettings {
 		builder.category("personalization");
 		backgroundBrightness = builder.getFloat("background_brightness", DEFAULT_BACKGROUND_BRIGHTNESS, MIN_BACKGROUND_BRIGHTNESS, MAX_BACKGROUND_BRIGHTNESS);
 		interfaceShadows = builder.getBoolean("interface_shadows", true);
-		primaryColor = builder.getInt("primary_color", FS_PRIMARY_COLOR).color();
+		primaryColor = builder.getInt("primary_color", DEFAULT_PRIMARY_COLOR).color();
 		stencilHighlightColor = builder.getInt("stencil_highlight_color", 0x2EFFFFFF).colorAlpha();
 		selectionHighlightColor = builder.getInt("selection_highlight_color", 0x2effffff).colorAlpha();
-		ambienceTheme = builder.getInt("ambience_theme", 0, 0, 4);
+		theme = builder.getInt("theme", DEFAULT_THEME);
+		tooltipStyle = theme;
 		editorTrackWidth = builder.getInt("track_width", 2, 1, 10);
 		keyframeDefaultShape = builder.getInt("keyframe_default_shape", 0, 0, KeyframeShape.values().length - 1);
+
+		/* Compatibility-only values for Stolen-Art features that still reference
+		 * old customization fields. They are hidden and no longer drive the menu theme. */
+		darkMode = builder.getBoolean("dark_mode", false);
+		darkMode.invisible();
+		lightTheme = builder.getBoolean("light_theme", false);
+		lightTheme.invisible();
+		uiFont = builder.getString("ui_font", "minecraft:default");
+		uiFont.invisible();
+		uiFontSize = builder.getInt("ui_font_size", 100, 100, 100);
+		uiFontSize.invisible();
+		uiTextShadow = builder.getBoolean("ui_text_shadow", true);
+		uiTextShadow.invisible();
+		uiUseSmoothFont = builder.getBoolean("ui_use_smooth_font", true);
+		uiUseSmoothFont.invisible();
+		editorBackgroundColor = builder.getInt("editor_background_color", 0x202024).color();
+		editorBackgroundColor.invisible();
+		flatBackgroundColor = builder.getInt("flat_background_color", FLAT_BACKDROP_COLOR).color();
+		flatBackgroundColor.invisible();
+		ambienceTheme = builder.getInt("ambience_theme", 4, 4, 4);
+		ambienceTheme.invisible();
+		ambienceOrbsEnabled = builder.getBoolean("ambience_orbs_enabled", false);
+		ambienceOrbsEnabled.invisible();
+		ambienceOrbStyle = builder.getInt("ambience_orb_style", 0, 0, 0);
+		ambienceOrbStyle.invisible();
+		ambienceOrbBlur = builder.getInt("ambience_orb_blur", 55, 55, 55);
+		ambienceOrbBlur.invisible();
+		ambienceOrbBrightness = builder.getInt("ambience_orb_brightness", 75, 75, 75);
+		ambienceOrbBrightness.invisible();
+		ambienceOrbSpread = builder.getInt("ambience_orb_spread", 100, 100, 100);
+		ambienceOrbSpread.invisible();
+		ambienceHue = builder.getInt("ambience_hue", 262, 262, 262);
+		ambienceHue.invisible();
+		ambienceSaturation = builder.getInt("ambience_saturation", 88, 88, 88);
+		ambienceSaturation.invisible();
+		ambienceLightness = builder.getInt("ambience_lightness", 63, 63, 63);
+		ambienceLightness.invisible();
+		ambienceStrength = builder.getInt("ambience_strength", 0, 0, 0);
+		ambienceStrength.invisible();
+		interfaceRoundness = builder.getInt("interface_roundness", 0, 0, 0);
+		interfaceRoundness.invisible();
+		codexRounding = builder.getBoolean("codex_rounding", false);
+		codexRounding.invisible();
 
 		builder.category("transformation");
 		gizmos = builder.getBoolean("gizmos", true);
@@ -765,6 +762,7 @@ public class BBSSettings {
 		scrollingSensitivity = builder.getFloat("sensitivity", 1F, 0F, 10F);
 		scrollingSensitivityHorizontal = builder.getFloat("sensitivity_horizontal", 1F, 0F, 10F);
 		scrollingSmoothness = builder.getBoolean("smoothness", true);
+		scrollingDisableSmoothnessInEditors = builder.getBoolean("disable_smoothness_in_editors", false);
 
 		builder.category("multiskin");
 		multiskinMultiThreaded = builder.getBoolean("multithreaded", true);

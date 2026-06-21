@@ -22,8 +22,6 @@ import mchorse.bbs_mod.ui.framework.UIContext;
 import mchorse.bbs_mod.ui.framework.elements.events.UITrackpadDragEndEvent;
 import mchorse.bbs_mod.ui.framework.elements.events.UITrackpadDragStartEvent;
 import mchorse.bbs_mod.ui.framework.elements.input.text.UIBaseTextbox;
-import mchorse.bbs_mod.ui.framework.background.UIOrbBackground;
-import mchorse.bbs_mod.ui.framework.elements.utils.Batcher2D;
 import mchorse.bbs_mod.ui.framework.elements.utils.FontRenderer;
 import mchorse.bbs_mod.ui.utils.Area;
 import mchorse.bbs_mod.ui.utils.UIConstants;
@@ -69,8 +67,6 @@ public class UITrackpad extends UIBaseTextbox
     public boolean relative;
     public boolean allowCanceling = true;
     public IKey forcedLabel;
-    public String cardLabel;
-    public int cardDotColor;
 
     /* Value dragging fields */
     private boolean wasInside;
@@ -224,15 +220,6 @@ public class UITrackpad extends UIBaseTextbox
         return this;
     }
 
-    public UITrackpad card(String label, int dotColor)
-    {
-        this.cardLabel = label;
-        this.cardDotColor = dotColor;
-        this.h(44);
-
-        return this;
-    }
-
     public UITrackpad disableCanceling()
     {
         this.allowCanceling = false;
@@ -282,7 +269,10 @@ public class UITrackpad extends UIBaseTextbox
     public void setValue(double value)
     {
         this.setValueInternal(value);
-        this.updateTextField();
+        if (!this.textbox.isFocused())
+        {
+            this.updateTextField();
+        }
     }
 
     private void updateTextField()
@@ -461,11 +451,7 @@ public class UITrackpad extends UIBaseTextbox
         {
             if (this.wasInside)
             {
-                if (this.cardLabel != null)
-                {
-                    context.focus(this);
-                }
-                else if (this.plusOne.isInside(context))
+                if (this.plusOne.isInside(context))
                 {
                     this.setValueAndNotify(this.value + this.increment);
                 }
@@ -682,33 +668,27 @@ public class UITrackpad extends UIBaseTextbox
         boolean plus = !dragging && this.plusOne.isInside(context);
         boolean minus = !dragging && this.minusOne.isInside(context);
 
+        if (this.isEnabled() && (this.textbox.isFocused() || (!dragging && this.area.isInside(context))))
+        {
+            context.requestCursor(GLFW.GLFW_IBEAM_CURSOR);
+        }
+
         if (this.textbox.isFocused())
         {
             this.textbox.render(context);
+            context.batcher.box(this.area.x, this.area.ey() - 1, this.area.ex(), this.area.ey(), Colors.A100 | (BBSSettings.primaryColor.get() & Colors.RGB));
         }
         else
         {
-            if (UIOrbBackground.isFS())
+            this.area.render(context.batcher, BBSSettings.inputSurface());
+
+            if (dragging)
             {
-                this.area.renderSquare(context.batcher, BBSSettings.fsDeepSurface());
+                /* Draw filling background */
+                int color = BBSSettings.primaryColor.get();
+                int fx = MathUtils.clamp(context.mouseX, this.area.x + padding, this.area.ex() - padding);
 
-                if (dragging)
-                {
-                    int fx = MathUtils.clamp(this.shiftX + context.mouseX, this.area.x, this.area.ex());
-                    int left = Math.min(fx, this.initialX);
-                    int right = Math.max(fx, this.initialX);
-
-                    context.batcher.box(left, this.area.y, right, this.area.ey(), Colors.A100 | BBSSettings.fsPrimaryColor());
-                }
-            }
-            else
-            {
-                Batcher2D.pushBackdropBypass();
-                this.area.render(context.batcher, UIOrbBackground.getInputFill());
-                Batcher2D.popBackdropBypass();
-
-                /* Subtle themed outline so the field reads as the same card surface. */
-                context.batcher.outline(this.area.x, this.area.y, this.area.ex(), this.area.ey(), BBSSettings.themedColor(Colors.setA(Colors.WHITE, 0.09F)));
+                context.batcher.box(Math.min(fx, this.initialX), this.area.y + padding, Math.max(fx, this.initialX), this.area.ey() - padding, Colors.A100 | color);
             }
 
             FontRenderer font = context.batcher.getFont();
@@ -725,17 +705,6 @@ public class UITrackpad extends UIBaseTextbox
 
                 context.batcher.icon(Icons.MOVE_LEFT, minus ? Colors.WHITE : Colors.setA(Colors.WHITE, 0.5F), x + (this.plusOne.w - Icons.MOVE_LEFT.w) / 2, y + (h - 16) / 2);
                 context.batcher.icon(Icons.MOVE_RIGHT, plus ? Colors.WHITE : Colors.setA(Colors.WHITE, 0.5F), x + w - this.minusOne.w + (this.minusOne.w - Icons.MOVE_RIGHT.w) / 2, y + (h - 16) / 2);
-
-                /* Explicit flush after the chevrons so their textured
-                 * draw calls commit to the framebuffer right now,
-                 * before any sibling element (scrollbar, neighbouring
-                 * row chrome, panel border) gets a chance to overdraw
-                 * them. Without this, the right chevron in particular
-                 * was being clipped by whatever rendered on top of the
-                 * trackpad's right edge — the equivalent left-edge
-                 * chevron stayed visible because the left side has no
-                 * such overdrawing neighbour. */
-                context.batcher.flush();
             }
         }
 
@@ -806,51 +775,12 @@ public class UITrackpad extends UIBaseTextbox
             }
 
             /* Draw active element */
-            context.batcher.outlineCenter(this.initialX, this.initialY, 4, BBSSettings.themedColor(Colors.WHITE));
+            context.batcher.outlineCenter(this.initialX, this.initialY, 4, Colors.WHITE);
         }
 
         this.renderLockedArea(context);
 
         super.render(context);
-    }
-
-    private void renderCardTrackpad(UIContext context, boolean dragging)
-    {
-        int x = this.area.x;
-        int y = this.area.y;
-        int w = this.area.w;
-        int h = this.area.h;
-        int drawH = Math.min(h, 44);
-        int dy = y + (h - drawH) / 2;
-        int radius = Math.min(10, drawH / 2);
-        int border = dragging ? BBSSettings.themedColor(Colors.setA(Colors.WHITE, 0.22F)) : BBSSettings.themedColor(Colors.setA(Colors.WHITE, 0.09F));
-        int labelColor = Colors.setA(Colors.WHITE, 0.42F);
-        int valueColor = Colors.WHITE;
-        FontRenderer font = context.batcher.getFont();
-        String label = this.cardLabel == null ? "" : this.cardLabel;
-        String value = this.forcedLabel == null ? format(this.value) : this.forcedLabel.get();
-
-        Batcher2D.pushBackdropBypass();
-
-        try
-        {
-            context.batcher.roundBox(x, dy, w, drawH, UIOrbBackground.getInputFill(), radius);
-
-            if (this.area.isInside(context) || dragging)
-            {
-                context.batcher.gradientRoundBox(x, dy, w, drawH, 0x14ffffff, 0x00ffffff, radius);
-            }
-
-            context.batcher.roundOutline(x, dy, x + w, dy + drawH, border, 1, radius);
-        }
-        finally
-        {
-            Batcher2D.popBackdropBypass();
-        }
-
-        context.batcher.text(label, x + 8, dy + 7, labelColor);
-        context.batcher.circle(x + w - 9, dy + 9, 3F, Colors.setA(this.cardDotColor, 1F));
-        context.batcher.text(value, x + 8, dy + drawH - font.getHeight() - 7, valueColor);
     }
 
     public double getValueModifier()

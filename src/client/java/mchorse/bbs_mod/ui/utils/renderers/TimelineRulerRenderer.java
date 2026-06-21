@@ -39,11 +39,11 @@ public class TimelineRulerRenderer
     private static final int MIN_MINOR_GAP = 5;
     private static final int ITERATION_CAP = 4096;
 
-    private static final float MAJOR_ALPHA = 0.72F;
-    private static final float MINOR_ALPHA = 0.42F;
-    private static final float LABEL_ALPHA = 0.86F;
-    private static final float GRID_MAJOR_ALPHA = 0.52F;
-    private static final float GRID_MINOR_ALPHA = 0.26F;
+    private static final float MAJOR_ALPHA = 0.55F;
+    private static final float MINOR_ALPHA = 0.28F;
+    private static final float LABEL_ALPHA = 0.72F;
+    private static final float GRID_MAJOR_ALPHA = 0.35F;
+    private static final float GRID_MINOR_ALPHA = 0.16F;
 
     public static int getTimelineBottom(Area area)
     {
