@@ -448,12 +448,79 @@ public class OrbitFilmCameraController implements ICameraController
 
     private void writeAnchor(IEntity entity, float transition)
     {
-        this.anchorPosition.set(
-            Lerps.lerp(entity.getPrevX(), entity.getX(), transition),
-            Lerps.lerp(entity.getPrevY(), entity.getY(), transition),
-            Lerps.lerp(entity.getPrevZ(), entity.getZ(), transition)
-        );
-        this.anchorYaw = 0F;
+        OrbitTarget target = this.resolveOrbitTarget(entity, transition);
+
+        if (target != null)
+        {
+            this.anchorPosition.set(target.position.x, target.position.y, target.position.z);
+            this.anchorYaw = 0F;
+        }
+        else
+        {
+            this.anchorPosition.set(
+                Lerps.lerp(entity.getPrevX(), entity.getX(), transition),
+                Lerps.lerp(entity.getPrevY(), entity.getY(), transition),
+                Lerps.lerp(entity.getPrevZ(), entity.getZ(), transition)
+            );
+            this.anchorYaw = 0F;
+        }
+    }
+
+    private OrbitTarget resolveOrbitTarget(IEntity entity, float transition)
+    {
+        if (entity == null)
+        {
+            return null;
+        }
+
+        float renderYaw = MathUtils.toRad(-Lerps.lerp(entity.getPrevBodyYaw(), entity.getBodyYaw(), transition) + 180F);
+        Form form = entity.getForm();
+        double h = entity.getPickingHitbox().h / 2;
+        double x = Lerps.lerp(entity.getPrevX(), entity.getX(), transition);
+        double y = Lerps.lerp(entity.getPrevY(), entity.getY(), transition) + h;
+        double z = Lerps.lerp(entity.getPrevZ(), entity.getZ(), transition);
+
+        if (form != null)
+        {
+            MatrixCache map = FormUtilsClient.getRenderer(form).collectMatrices(entity, transition);
+            String group = "anchor";
+
+            if (form instanceof ModelForm modelForm)
+            {
+                ModelInstance model = ModelFormRenderer.getModel(modelForm);
+
+                if (model != null)
+                {
+                    String anchor = model.getAnchor();
+
+                    group = anchor.isEmpty() ? group : anchor;
+                }
+            }
+
+            Matrix4f anchor = map.get(group).matrix();
+
+            if (anchor != null)
+            {
+                Anchor v = form.anchor.get();
+                Matrix4f defaultMatrix = BaseFilmController.getMatrixForRenderWithRotation(entity, x, y, z, transition);
+                Pair<Matrix4f, Float> totalMatrix = BaseFilmController.getTotalMatrix(this.controller.getEntities(), v, defaultMatrix, x, y, z, transition, 0);
+
+                if (totalMatrix.a != null)
+                {
+                    defaultMatrix = totalMatrix.a;
+                }
+
+                defaultMatrix.mul(anchor);
+
+                Vector3f translate = defaultMatrix.getTranslation(Vectors.TEMP_3F);
+
+                x += translate.x;
+                y += translate.y;
+                z += translate.z;
+            }
+        }
+
+        return new OrbitTarget(new Vector3d(x, y, z), renderYaw);
     }
 
     private IEntity resolveEntity(Replay replay)
@@ -527,61 +594,7 @@ public class OrbitFilmCameraController implements ICameraController
 
     private OrbitTarget getOrbitTarget(float transition)
     {
-        IEntity entity = this.controller.getCurrentEntity();
-
-        if (entity == null)
-        {
-            return null;
-        }
-
-        float renderYaw = MathUtils.toRad(-Lerps.lerp(entity.getPrevBodyYaw(), entity.getBodyYaw(), transition) + 180F);
-        Form form = entity.getForm();
-        double h = entity.getPickingHitbox().h / 2;
-        double x = Lerps.lerp(entity.getPrevX(), entity.getX(), transition);
-        double y = Lerps.lerp(entity.getPrevY(), entity.getY(), transition) + h;
-        double z = Lerps.lerp(entity.getPrevZ(), entity.getZ(), transition);
-
-        if (form != null)
-        {
-            MatrixCache map = FormUtilsClient.getRenderer(form).collectMatrices(entity, transition);
-            String group = "anchor";
-
-            if (form instanceof ModelForm modelForm)
-            {
-                ModelInstance model = ModelFormRenderer.getModel(modelForm);
-
-                if (model != null)
-                {
-                    String anchor = model.getAnchor();
-
-                    group = anchor.isEmpty() ? group : anchor;
-                }
-            }
-
-            Matrix4f anchor = map.get(group).matrix();
-
-            if (anchor != null)
-            {
-                Anchor v = form.anchor.get();
-                Matrix4f defaultMatrix = BaseFilmController.getMatrixForRenderWithRotation(entity, x, y, z, transition);
-                Pair<Matrix4f, Float> totalMatrix = BaseFilmController.getTotalMatrix(this.controller.getEntities(), v, defaultMatrix, x, y, z, transition, 0);
-
-                if (totalMatrix.a != null)
-                {
-                    defaultMatrix = totalMatrix.a;
-                }
-
-                defaultMatrix.mul(anchor);
-
-                Vector3f translate = defaultMatrix.getTranslation(Vectors.TEMP_3F);
-
-                x += translate.x;
-                y += translate.y;
-                z += translate.z;
-            }
-        }
-
-        return new OrbitTarget(new Vector3d(x, y, z), renderYaw);
+        return this.resolveOrbitTarget(this.controller.getCurrentEntity(), transition);
     }
 
     private boolean canStart(UIContext context)

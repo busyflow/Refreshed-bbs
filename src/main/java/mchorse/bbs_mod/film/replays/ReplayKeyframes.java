@@ -33,7 +33,7 @@ public class ReplayKeyframes extends ValueGroup
     public static final String FIRST_PERSON_MAIN_HAND = "first_person_main_hand";
     public static final String FIRST_PERSON_OFF_HAND = "first_person_off_hand";
 
-    public static final List<String> CURATED_CHANNELS = Arrays.asList("x", "y", "z", "pitch", "yaw", "headYaw", "bodyYaw", "sneaking", "sprinting", "walk", "item_main_hand", "item_off_hand", "item_head", "item_chest", "item_legs", "item_feet", "selected_slot", "stick_lx", "stick_ly", "stick_rx", "stick_ry", "trigger_l", "trigger_r", "extra1_x", "extra1_y", "extra2_x", "extra2_y", "grounded", "damage", "health", "death_time", "vX", "vY", "vZ", "is_using_item", "using_hand", "use_time", "hand_swing_ticks", "swing_hand", "mining", "mining_x", "mining_y", "mining_z");
+    public static final List<String> CURATED_CHANNELS = Arrays.asList("x", "y", "z", "pitch", "yaw", "headYaw", "bodyYaw", "sneaking", "sprinting", "item_main_hand", "item_off_hand", "item_head", "item_chest", "item_legs", "item_feet", "selected_slot", "stick_lx", "stick_ly", "stick_rx", "stick_ry", "trigger_l", "trigger_r", "extra1_x", "extra1_y", "extra2_x", "extra2_y", "grounded", "damage", "health", "death_time", "vX", "vY", "vZ", "is_using_item", "using_hand", "use_time", "hand_swing_ticks", "swing_hand", "mining", "mining_x", "mining_y", "mining_z");
 
     public final KeyframeChannel<Double> x = new KeyframeChannel<>("x", KeyframeFactories.DOUBLE);
     public final KeyframeChannel<Double> y = new KeyframeChannel<>("y", KeyframeFactories.DOUBLE);

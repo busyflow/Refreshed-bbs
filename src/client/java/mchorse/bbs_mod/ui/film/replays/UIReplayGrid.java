@@ -118,6 +118,11 @@ public class UIReplayGrid extends UIElement
     /** True once the press passed {@link #DRAG_THRESHOLD_PX}. */
     private boolean dragActive;
 
+    /** Middle-mouse drag state for horizontal scrolling. */
+    private boolean middleMouseDragging;
+    private int middleMousePressX = Integer.MIN_VALUE;
+    private double middleMouseScrollStart;
+
     private static final class Column
     {
         final String category;
@@ -570,6 +575,8 @@ public class UIReplayGrid extends UIElement
     {
         super.render(context);
 
+        this.updateMiddleMouseDrag(context.mouseX);
+
         /* Vertical hair separators between horizontally-organized groups,
          * mirroring the keyframe dope-sheet thin lines (same colour, same
          * Timeline "thin lines" toggle), so the columns read as distinct
@@ -581,11 +588,12 @@ public class UIReplayGrid extends UIElement
             int hair = BBSSettings.themedColor(Colors.setA(Colors.WHITE, 0.06F));
             int top = this.area.y;
             int bottom = this.area.ey();
+            int scrollOffset = (int) this.scroll.scroll.getScroll();
 
             /* Vertical separators between each group column. */
             for (int i = 0; i < this.columns.size() - 1; i++)
             {
-                int lineX = this.columns.get(i).container.area.ex() + COLUMN_GAP / 2;
+                int lineX = this.scroll.area.x + this.columns.get(i).container.area.ex() + COLUMN_GAP / 2 - scrollOffset;
 
                 /* Skip separators scrolled outside the visible grid bounds. */
                 if (lineX >= this.area.x && lineX < this.area.ex())
@@ -598,8 +606,8 @@ public class UIReplayGrid extends UIElement
              * the group-name header strips — together with the verticals this
              * reads as a clean table grid. */
             int hy = this.area.y + HEADER_HEIGHT;
-            int leftX = Math.max(this.area.x, this.columns.get(0).container.area.x);
-            int rightX = Math.min(this.area.ex(), this.columns.get(this.columns.size() - 1).container.area.ex());
+            int leftX = Math.max(this.area.x, this.scroll.area.x + this.columns.get(0).container.area.x - scrollOffset);
+            int rightX = Math.min(this.area.ex(), this.scroll.area.x + this.columns.get(this.columns.size() - 1).container.area.ex() - scrollOffset);
 
             if (rightX > leftX && hy < this.area.ey())
             {
@@ -924,6 +932,61 @@ public class UIReplayGrid extends UIElement
     /* ------------------------------------------------------------------ *
      * HeaderStrip — clickable / draggable column header.
      * ------------------------------------------------------------------ */
+
+    /* ------------------------------------------------------------------ *
+     * Middle-mouse drag for horizontal scrolling.
+     * ------------------------------------------------------------------ */
+
+    @Override
+    protected boolean subMouseClicked(UIContext context)
+    {
+        if (context.mouseButton == 2 && this.area.isInside(context))
+        {
+            this.middleMouseDragging = false;
+            this.middleMousePressX = context.mouseX;
+            this.middleMouseScrollStart = this.scroll.scroll.getScroll();
+
+            return true;
+        }
+
+        return super.subMouseClicked(context);
+    }
+
+    @Override
+    protected boolean subMouseReleased(UIContext context)
+    {
+        if (this.middleMousePressX != Integer.MIN_VALUE)
+        {
+            this.middleMouseDragging = false;
+            this.middleMousePressX = Integer.MIN_VALUE;
+
+            return true;
+        }
+
+        return super.subMouseReleased(context);
+    }
+
+    /** Called every frame from {@link #render} to update the horizontal scroll
+     *  position while the user holds middle mouse and drags. */
+    private void updateMiddleMouseDrag(int mouseX)
+    {
+        if (this.middleMousePressX == Integer.MIN_VALUE)
+        {
+            return;
+        }
+
+        int dx = this.middleMousePressX - mouseX;
+
+        if (!this.middleMouseDragging && Math.abs(dx) >= 3)
+        {
+            this.middleMouseDragging = true;
+        }
+
+        if (this.middleMouseDragging)
+        {
+            this.scroll.scroll.setScroll(this.middleMouseScrollStart + dx);
+        }
+    }
 
     /**
      * Header element for one column. Handles:

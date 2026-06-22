@@ -742,6 +742,7 @@ public class UIReplaysEditor extends UIElement {
 
         this.collectCuratedSheets(sheets, tabsEnabled);
         this.collectFirstPersonSheets(sheets, tabsEnabled);
+        this.collectWalkSheet(sheets, tabsEnabled);
         this.collectFormPropertySheets(sheets, tabsEnabled, poseTabs, poseTabDepths);
         this.collectIKSheets(sheets, tabsEnabled);
 
@@ -1214,6 +1215,20 @@ public class UIReplaysEditor extends UIElement {
                         new UIKeyframeSheet(getColor(key), false, channel, null).icon(ICONS.get(key))
                 );
             }
+        }
+    }
+
+    private void collectWalkSheet(List<UIKeyframeSheet> sheets, boolean tabsEnabled) {
+        if (tabsEnabled && this.category != ReplayCategory.POSE) {
+            return;
+        }
+
+        BaseValue value = this.replay.keyframes.get("walk");
+
+        if (value instanceof KeyframeChannel channel) {
+            sheets.add(
+                    new UIKeyframeSheet(getColor("walk"), false, channel, null).icon(ICONS.get("walk"))
+            );
         }
     }
 

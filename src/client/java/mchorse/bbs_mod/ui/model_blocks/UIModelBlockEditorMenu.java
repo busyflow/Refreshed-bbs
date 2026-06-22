@@ -492,6 +492,8 @@ public class UIModelBlockEditorMenu extends UIBaseMenu
         element.setVisible(true);
 
         this.currentSection = element;
+
+        this.main.resize();
     }
 
     @Override

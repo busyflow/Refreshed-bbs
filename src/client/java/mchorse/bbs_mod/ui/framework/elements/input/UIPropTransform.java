@@ -2588,6 +2588,13 @@ public class UIPropTransform extends UITransform
         float ry = unwrapDeg(MathUtils.toDeg(euler.y), MathUtils.toDeg(live.y));
         float rz = unwrapDeg(MathUtils.toDeg(euler.z), MathUtils.toDeg(live.z));
 
+        float cy = (float) Math.cos(Math.toRadians(ry));
+        if (Math.abs(cy) < 0.035F)
+        {
+            rx = MathUtils.toDeg(live.x);
+            rz = MathUtils.toDeg(live.z);
+        }
+
         this.setR(null, rx, ry, rz);
     }
 
@@ -2617,11 +2624,22 @@ public class UIPropTransform extends UITransform
         Vector3f euler = rotation.getEulerAnglesZYX(new Vector3f());
         Vector3f live = this.transform.rotate;
 
-        this.setR(null,
-            unwrapDeg(MathUtils.toDeg(euler.x), MathUtils.toDeg(live.x)),
-            unwrapDeg(MathUtils.toDeg(euler.y), MathUtils.toDeg(live.y)),
-            unwrapDeg(MathUtils.toDeg(euler.z), MathUtils.toDeg(live.z))
-        );
+        float ry = unwrapDeg(MathUtils.toDeg(euler.y), MathUtils.toDeg(live.y));
+        float cy = (float) Math.cos(Math.toRadians(ry));
+        float rx, rz;
+
+        if (Math.abs(cy) < 0.035F)
+        {
+            rx = MathUtils.toDeg(live.x);
+            rz = MathUtils.toDeg(live.z);
+        }
+        else
+        {
+            rx = unwrapDeg(MathUtils.toDeg(euler.x), MathUtils.toDeg(live.x));
+            rz = unwrapDeg(MathUtils.toDeg(euler.z), MathUtils.toDeg(live.z));
+        }
+
+        this.setR(null, rx, ry, rz);
     }
 
     private static void rotateBodyAxis(Matrix3f rotation, float rad, Axis axis)
