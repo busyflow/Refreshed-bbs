@@ -47,6 +47,10 @@ public class UIReplaysListPanel extends UIElement
      *  {@link BBSSettings#replayListGridView} is true. {@link #replays}
      *  remains the source of truth for external selection-state callers. */
     public final UIReplayGrid grid;
+    /** Third view: Blender/Roblox scene-collection style outliner. Compact
+     *  14px text-only rows in a collapsible folder tree with per-replay eye
+     *  icons. No model preview thumbnails — negligible per-frame cost. */
+    public final UIReplaySceneCollection scene;
 
     private final Area rightClickAnchorArea = new Area();
 
@@ -55,23 +59,28 @@ public class UIReplaysListPanel extends UIElement
         this.filmPanel = panel;
         this.replays = new UIReplayList(callback, formConsumer, panel);
         this.grid = new UIReplayGrid(panel, callback, formConsumer);
+        this.scene = new UIReplaySceneCollection(callback, formConsumer, panel);
 
-        /* Mirror external refreshes (e.g. UIReplaysEditor calling
-         * this.replays.refreshReplayList()) into the grid so the grid stays
-         * in sync when it is the visible view. The grid's own re-entry guard
-         * stops this from looping. */
+        /* Mirror external refreshes into the grid and scene so they stay
+         * in sync when they are the visible view. */
         this.replays.onAfterRefresh = () ->
         {
-            if (BBSSettings.replayListGridView.get())
+            int mode = BBSSettings.replayListViewMode.get();
+
+            if (mode == 1)
             {
                 this.grid.refreshReplayList();
+            }
+            else if (mode == 2)
+            {
+                this.scene.refreshReplayList();
             }
         };
 
         this.addReplay = new UIIcon(Icons.ADD, (b) -> this.activeAdd());
         this.dupeReplay = new UIIcon(Icons.DUPE, (b) -> this.activeDupe());
         this.removeReplay = new UIIcon(Icons.REMOVE, (b) -> this.activeRemove());
-        this.toggleGridView = new UIIcon(Icons.LAYOUT, (b) -> this.toggleGridView());
+        this.toggleGridView = new UIIcon(() -> this.viewModeIcon(), (b) -> this.toggleGridView());
         /* Supplier form: the icon flips automatically with the toggle without
          * needing an explicit refresh in {@link #togglePreview()}. */
         this.togglePreview = new UIIcon(() -> this.previewIcon(), (b) -> this.togglePreview());
@@ -102,6 +111,7 @@ public class UIReplaysListPanel extends UIElement
 
         this.replays.relative(this.content).x(0).y(0, BAR_HEIGHT).w(1F).h(1F, -BAR_HEIGHT);
         this.grid.relative(this.content).x(0).y(0, BAR_HEIGHT).w(1F).h(1F, -BAR_HEIGHT);
+        this.scene.relative(this.content).x(0).y(0, BAR_HEIGHT).w(1F).h(1F, -BAR_HEIGHT);
 
         this.content.add(this.bar);
         this.applyViewMode();
@@ -117,7 +127,7 @@ public class UIReplaysListPanel extends UIElement
      */
     private void applyViewMode()
     {
-        boolean gridMode = BBSSettings.replayListGridView.get();
+        int mode = BBSSettings.replayListViewMode.get();
 
         if (this.replays.hasParent())
         {
@@ -129,10 +139,20 @@ public class UIReplaysListPanel extends UIElement
             this.grid.removeFromParent();
         }
 
-        if (gridMode)
+        if (this.scene.hasParent())
+        {
+            this.scene.removeFromParent();
+        }
+
+        if (mode == 1)
         {
             this.content.add(this.grid);
             this.grid.refreshReplayList();
+        }
+        else if (mode == 2)
+        {
+            this.content.add(this.scene);
+            this.scene.refreshReplayList();
         }
         else
         {
@@ -142,7 +162,11 @@ public class UIReplaysListPanel extends UIElement
 
     private void toggleGridView()
     {
-        BBSSettings.replayListGridView.toggle();
+        int mode = BBSSettings.replayListViewMode.get();
+
+        BBSSettings.replayListViewMode.set((mode + 1) % 3);
+        /* Keep legacy boolean in sync for external callers that still check it */
+        BBSSettings.replayListGridView.set(BBSSettings.replayListViewMode.get() == 1);
         this.applyViewMode();
         this.resize();
     }
@@ -165,11 +189,26 @@ public class UIReplaysListPanel extends UIElement
         return BBSSettings.replayListShowPreview.get() ? Icons.VISIBLE : Icons.INVISIBLE;
     }
 
+    private mchorse.bbs_mod.ui.utils.icons.Icon viewModeIcon()
+    {
+        int mode = BBSSettings.replayListViewMode.get();
+
+        if (mode == 1) return Icons.LAYOUT;
+        if (mode == 2) return Icons.LIST;
+        return Icons.NONE;
+    }
+
     private void activeAdd()
     {
-        if (BBSSettings.replayListGridView.get())
+        int mode = BBSSettings.replayListViewMode.get();
+
+        if (mode == 1)
         {
             this.grid.addReplay();
+        }
+        else if (mode == 2)
+        {
+            this.scene.addReplay();
         }
         else
         {
@@ -179,9 +218,15 @@ public class UIReplaysListPanel extends UIElement
 
     private void activeDupe()
     {
-        if (BBSSettings.replayListGridView.get())
+        int mode = BBSSettings.replayListViewMode.get();
+
+        if (mode == 1)
         {
             this.grid.dupeReplay();
+        }
+        else if (mode == 2)
+        {
+            this.scene.dupeReplay();
         }
         else
         {
@@ -191,9 +236,15 @@ public class UIReplaysListPanel extends UIElement
 
     private void activeRemove()
     {
-        if (BBSSettings.replayListGridView.get())
+        int mode = BBSSettings.replayListViewMode.get();
+
+        if (mode == 1)
         {
             this.grid.removeReplay();
+        }
+        else if (mode == 2)
+        {
+            this.scene.removeReplay();
         }
         else
         {
@@ -215,7 +266,9 @@ public class UIReplaysListPanel extends UIElement
      */
     public UIReplayList getActiveList()
     {
-        if (BBSSettings.replayListGridView.get())
+        int mode = BBSSettings.replayListViewMode.get();
+
+        if (mode == 1)
         {
             UIReplayList list = this.grid.primaryList();
 
@@ -223,6 +276,10 @@ public class UIReplaysListPanel extends UIElement
             {
                 return list;
             }
+        }
+        else if (mode == 2)
+        {
+            return this.scene;
         }
 
         return this.replays;
@@ -238,10 +295,10 @@ public class UIReplaysListPanel extends UIElement
     private void updateButtonsState()
     {
         boolean hasFilm = this.filmPanel.getData() != null;
-        boolean gridMode = BBSSettings.replayListGridView.get();
-        boolean hasSelection = gridMode
+        int mode = BBSSettings.replayListViewMode.get();
+        boolean hasSelection = mode == 1
             ? this.grid.hasReplaySelection()
-            : this.replays.hasReplaySelection();
+            : (mode == 2 ? this.scene.hasReplaySelection() : this.replays.hasReplaySelection());
 
         this.addReplay.setEnabled(hasFilm);
         this.dupeReplay.setEnabled(hasSelection);

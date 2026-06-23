@@ -984,9 +984,21 @@ public class UIReplaysEditor extends UIElement {
          * from it always reports <=1 replay in grid mode. Pull from the grid
          * aggregate instead so multi-replay keyframe / lock mirroring works
          * across cross-column selections built with Shift/Ctrl. */
-        List<Replay> selected = BBSSettings.replayListGridView.get() && this.replaysList.grid != null
-                ? this.replaysList.grid.getAllSelectedReplays()
-                : this.replaysList.replays.getSelectedReplays();
+        int viewMode = BBSSettings.replayListViewMode.get();
+        List<Replay> selected;
+
+        if (viewMode == 1 && this.replaysList.grid != null)
+        {
+            selected = this.replaysList.grid.getAllSelectedReplays();
+        }
+        else if (viewMode == 2)
+        {
+            selected = this.replaysList.scene.getSelectedReplays();
+        }
+        else
+        {
+            selected = this.replaysList.replays.getSelectedReplays();
+        }
 
         if (selected.size() <= 1) {
             return Collections.emptyList();

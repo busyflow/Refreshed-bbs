@@ -104,7 +104,7 @@ public class UIReplayList extends UIList<ReplayListEntry>
     private final Consumer<Form> formConsumer;
 
     /** Category names whose replay rows are hidden (headers stay visible). */
-    private final Set<String> collapsedCategories = new HashSet<>();
+    protected final Set<String> collapsedCategories = new HashSet<>();
 
     /* Grid-view scoping. When non-null this list builds only entries inside the
      * given top-level category subtree (or only category-less replays when set
@@ -395,7 +395,7 @@ public class UIReplayList extends UIList<ReplayListEntry>
      * active group-edit target in the replay editor. Drives the primary-color
      * row highlight in {@link #renderElementPart}.
      */
-    private boolean isActiveCategoryGroup(String folderName)
+    protected boolean isActiveCategoryGroup(String folderName)
     {
         if (folderName == null || this.panel == null || this.panel.replayEditor == null)
         {
@@ -1287,7 +1287,7 @@ public class UIReplayList extends UIList<ReplayListEntry>
                  * instead. Folder rows fall through to the existing folder-
                  * move plumbing — it already handles cross-category moves and
                  * recursive renames. */
-                if (BBSSettings.replayListGridView.get()
+                if (BBSSettings.replayListViewMode.get() == 1
                     && this.exists(this.dragging)
                     && this.list.get(this.dragging).isReplay()
                     && this.panel != null

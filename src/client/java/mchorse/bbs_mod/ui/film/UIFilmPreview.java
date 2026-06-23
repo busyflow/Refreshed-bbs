@@ -687,9 +687,13 @@ public class UIFilmPreview extends UIElement
         {
             java.util.List<mchorse.bbs_mod.film.replays.Replay> rest = hits.subList(1, hits.size());
 
-            if (mchorse.bbs_mod.BBSSettings.replayListGridView.get() && listPanel.grid != null)
+            if (mchorse.bbs_mod.BBSSettings.replayListViewMode.get() == 1 && listPanel.grid != null)
             {
                 listPanel.grid.selectReplays(rest);
+            }
+            else if (mchorse.bbs_mod.BBSSettings.replayListViewMode.get() == 2)
+            {
+                listPanel.scene.selectReplays(rest);
             }
             else
             {

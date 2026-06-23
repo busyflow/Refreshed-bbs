@@ -98,6 +98,10 @@ public class BBSSettings {
 	public static ValueBoolean uniformScale;
 	public static ValueBoolean clickSound;
 	public static ValueBoolean replayListGridView;
+	/** 0 = regular list, 1 = horizontal grid, 2 = Blender/Roblox scene collection.
+	 *  Kept separate from {@link #replayListGridView} (legacy boolean) for config
+	 *  compatibility — old configs that have grid_view=true map to mode 1. */
+	public static ValueInt replayListViewMode;
 	/** When false, the replay list rows render as name-only (no live model
 	 *  preview). Toggled by the eye icon in the replay-list bar; the eye
 	 *  doubles as the visual "preview enabled" indicator. */
@@ -632,6 +636,7 @@ public class BBSSettings {
 		clickSound = builder.getBoolean("click_sound", false);
 		editorClipAutoName = builder.getBoolean("clip_auto_name", true);
 		replayListGridView = builder.getBoolean("replay_list_grid_view", false);
+		replayListViewMode = builder.getInt("replay_list_view_mode", 0, 0, 2);
 		replayListShowPreview = builder.getBoolean("replay_list_show_preview", true);
 		keyframeVerticalGrid = builder.getBoolean("keyframe_vertical_grid", true);
 		keyframeHorizontalGrid = builder.getBoolean("keyframe_horizontal_grid", true);
