@@ -28,7 +28,14 @@ public class UIReplaySceneCollection extends UIReplayList
     private static final int SCENE_ROW_HEIGHT = 14;
     private static final int INDENT_PER_LEVEL = 12;
     private static final int FOLDER_ICON_X = 2;
-    private static final int EYE_ICON_X_OFFSET = -16;
+    private static final int EYE_ICON_X_OFFSET = -10;
+    private static final int ICON_SIZE = 8;
+    private static final int DRAG_ACTIVATE_DISTANCE = 3;
+
+    /** Deferred drag state — row only lifts when the mouse actually moves after a click. */
+    private int pendingDragIndex = -1;
+    private int pendingDragMouseX;
+    private int pendingDragMouseY;
 
     public UIReplaySceneCollection(Consumer<List<Replay>> callback, Consumer<Form> formConsumer, UIFilmPanel panel)
     {
@@ -55,9 +62,10 @@ public class UIReplaySceneCollection extends UIReplayList
             boolean collapsed = this.collapsedCategories.contains(Replay.normalizeCategory(element.folderName));
 
             Icon folderIcon = collapsed ? Icons.ARROW_RIGHT : Icons.ARROW_DOWN;
-            context.batcher.icon(folderIcon, x + FOLDER_ICON_X, y + (rowH - 8) / 2);
+            int iconY = y + (rowH - ICON_SIZE) / 2;
+            context.batcher.iconScaled(folderIcon, Colors.WHITE, x + FOLDER_ICON_X, iconY, ICON_SIZE, ICON_SIZE);
 
-            context.batcher.icon(Icons.FOLDER, x + FOLDER_ICON_X + 10, y + (rowH - 8) / 2);
+            context.batcher.iconScaled(Icons.FOLDER, Colors.WHITE, x + FOLDER_ICON_X + 10, iconY, ICON_SIZE, ICON_SIZE);
 
             String name = element.folderName;
             int labelX = x + FOLDER_ICON_X + 22;
@@ -72,6 +80,13 @@ public class UIReplaySceneCollection extends UIReplayList
                 context.batcher.textShadow(countStr, labelX + nameW, textY, Colors.GRAY);
             }
 
+            int groupEyeX = this.area.x + this.area.w + EYE_ICON_X_OFFSET;
+            boolean categoryEnabled = this.isCategoryEnabled(element.folderName);
+            context.batcher.iconScaled(
+                categoryEnabled ? Icons.VISIBLE : Icons.INVISIBLE,
+                Colors.WHITE, groupEyeX, iconY, ICON_SIZE, ICON_SIZE
+            );
+
             return;
         }
 
@@ -83,10 +98,9 @@ public class UIReplaySceneCollection extends UIReplayList
         int eyeX = this.area.x + this.area.w + EYE_ICON_X_OFFSET;
         boolean enabled = replay.enabled.get();
 
-        context.batcher.icon(
+        context.batcher.iconScaled(
             enabled ? Icons.VISIBLE : Icons.INVISIBLE,
-            eyeX, y + (rowH - 8) / 2,
-            0.5F, 0.5F
+            Colors.WHITE, eyeX, y + (rowH - ICON_SIZE) / 2, ICON_SIZE, ICON_SIZE
         );
 
         /* Text-only rendering — no model preview thumbnail at all.
@@ -123,7 +137,7 @@ public class UIReplaySceneCollection extends UIReplayList
         if (replay.fp.get())
         {
             int nameW = context.batcher.getFont().getWidth(name);
-            context.batcher.icon(Icons.ARROW_UP, x + 8 + nameW + 4, y + (rowH - 8) / 2, 0.5F, 0.5F);
+            context.batcher.iconScaled(Icons.ARROW_UP, Colors.WHITE, x + 8 + nameW + 4, y + (rowH - ICON_SIZE) / 2, ICON_SIZE, ICON_SIZE);
         }
     }
 
@@ -139,13 +153,50 @@ public class UIReplaySceneCollection extends UIReplayList
         {
             String rCat = Replay.normalizeCategory(r.category.get());
 
-            if (rCat.equals(prefix) || (prefix.isEmpty() && rCat.isEmpty()))
+            if (rCat.equals(prefix) || rCat.startsWith(prefix + "/") || (prefix.isEmpty() && rCat.isEmpty()))
             {
                 count++;
             }
         }
 
         return count;
+    }
+
+    /** Whether any replay in this category (including sub-categories) is enabled. */
+    private boolean isCategoryEnabled(String category)
+    {
+        if (this.panel.getData() == null) return false;
+
+        String prefix = Replay.normalizeCategory(category);
+
+        for (Replay r : this.panel.getData().replays.getList())
+        {
+            String rCat = Replay.normalizeCategory(r.category.get());
+
+            if (rCat.equals(prefix) || rCat.startsWith(prefix + "/") || (prefix.isEmpty() && rCat.isEmpty()))
+            {
+                if (r.enabled.get()) return true;
+            }
+        }
+
+        return false;
+    }
+
+    /** Toggle all replays in this category and its sub-categories on or off. */
+    private void toggleCategoryEnabled(String category)
+    {
+        boolean enable = !this.isCategoryEnabled(category);
+        String prefix = Replay.normalizeCategory(category);
+
+        for (Replay r : this.panel.getData().replays.getList())
+        {
+            String rCat = Replay.normalizeCategory(r.category.get());
+
+            if (rCat.equals(prefix) || rCat.startsWith(prefix + "/") || (prefix.isEmpty() && rCat.isEmpty()))
+            {
+                r.enabled.set(enable);
+            }
+        }
     }
 
     /** Return a small color dot for the form type so users can visually
@@ -167,31 +218,71 @@ public class UIReplaySceneCollection extends UIReplayList
     @Override
     public boolean subMouseClicked(UIContext context)
     {
-        /* Handle eye-icon clicks to toggle replay visibility */
-        if (context.mouseButton == 0)
+        if (context.mouseButton == 0 && this.area.isInside(context))
         {
             int eyeX = this.area.x + this.area.w + EYE_ICON_X_OFFSET;
-            int index = (context.mouseY - this.area.y + (int) this.scroll.getScroll()) / this.scroll.scrollItemSize;
+            int index = this.scroll.getIndex(context.mouseX, context.mouseY);
 
             if (index >= 0 && index < this.list.size())
             {
-                ReplayListEntry entry = this.list.get(index);
+                int rowY = this.area.y + index * this.scroll.scrollItemSize - (int) this.scroll.getScroll();
 
-                if (entry.isReplay())
+                if (context.mouseX >= eyeX && context.mouseX <= eyeX + ICON_SIZE
+                    && context.mouseY >= rowY && context.mouseY < rowY + this.scroll.scrollItemSize)
                 {
-                    int rowY = this.area.y + index * this.scroll.scrollItemSize - (int) this.scroll.getScroll();
+                    ReplayListEntry entry = this.list.get(index);
 
-                    if (context.mouseX >= eyeX && context.mouseX <= eyeX + 10
-                        && context.mouseY >= rowY && context.mouseY < rowY + this.scroll.scrollItemSize)
+                    if (entry.isReplay())
                     {
                         entry.replay.enabled.toggle();
-
+                        return true;
+                    }
+                    else if (entry.isFolder())
+                    {
+                        this.toggleCategoryEnabled(entry.folderName);
                         return true;
                     }
                 }
             }
         }
 
-        return super.subMouseClicked(context);
+        int savedDragging = this.dragging;
+        boolean result = super.subMouseClicked(context);
+
+        if (this.dragging != -1 && this.dragging != savedDragging)
+        {
+            this.pendingDragIndex = this.dragging;
+            this.pendingDragMouseX = context.mouseX;
+            this.pendingDragMouseY = context.mouseY;
+            this.dragging = -1;
+        }
+
+        return result;
+    }
+
+    @Override
+    public boolean subMouseReleased(UIContext context)
+    {
+        boolean result = super.subMouseReleased(context);
+        this.pendingDragIndex = -1;
+        return result;
+    }
+
+    @Override
+    public void render(UIContext context)
+    {
+        if (this.pendingDragIndex != -1 && !this.exists(this.dragging))
+        {
+            int dx = context.mouseX - this.pendingDragMouseX;
+            int dy = context.mouseY - this.pendingDragMouseY;
+
+            if (Math.abs(dx) > DRAG_ACTIVATE_DISTANCE || Math.abs(dy) > DRAG_ACTIVATE_DISTANCE)
+            {
+                this.dragging = this.pendingDragIndex;
+                this.dragTime = System.currentTimeMillis() - 200;
+            }
+        }
+
+        super.render(context);
     }
 }
