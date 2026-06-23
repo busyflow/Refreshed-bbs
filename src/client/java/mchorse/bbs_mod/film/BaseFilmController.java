@@ -80,6 +80,12 @@ public abstract class BaseFilmController
     public boolean paused;
     public int exception = -1;
 
+    /* Pose cache: when paused and the tick hasn't changed, skip the expensive
+     * applyProperties + applyTargetOverrides pass (pose interpolation, IK target
+     * resolution, etc.) since the result is identical to the previous frame. */
+    private int lastAppliedTick = Integer.MIN_VALUE;
+    private float lastAppliedDelta = Float.NaN;
+
     private static final Matrix4f IDENTITY = new Matrix4f();
     private static final Vector3f TEMP_VECTOR = new Vector3f();
 
@@ -1046,6 +1052,20 @@ public abstract class BaseFilmController
 
     public void startRenderFrame(float transition)
     {
+        int currentTick = this.getTick();
+
+        /* When paused and the tick + delta are unchanged from the last frame,
+         * the entire applyProperties + applyTargetOverrides pass produces
+         * identical results — skip it to avoid redundant pose interpolation,
+         * IK target resolution, and per-channel allocations. */
+        if (this.paused && currentTick == this.lastAppliedTick && transition == this.lastAppliedDelta)
+        {
+            return;
+        }
+
+        this.lastAppliedTick = currentTick;
+        this.lastAppliedDelta = transition;
+
         for (Map.Entry<Integer, IEntity> entry : this.entities.entrySet())
         {
             int i = entry.getKey();
@@ -1299,6 +1319,14 @@ public abstract class BaseFilmController
     {
         RenderSystem.enableDepthTest();
 
+        Camera camera = context.camera();
+        Vec3d camPos = camera.getPos();
+        org.joml.Vector3f camDir = new org.joml.Vector3f(
+            (float) Math.sin(-camera.getYaw() * Math.PI / 180F),
+            0F,
+            (float) Math.cos(-camera.getYaw() * Math.PI / 180F)
+        );
+
         for (Map.Entry<Integer, IEntity> entry : this.entities.entrySet())
         {
             int i = entry.getKey();
@@ -1306,6 +1334,20 @@ public abstract class BaseFilmController
             Replay replay = this.film.replays.getList().get(i);
 
             if (!this.canUpdate(i, replay, entity, UpdateMode.RENDER))
+            {
+                continue;
+            }
+
+            /* Frustum culling: skip replays that are behind the camera or very
+             * far away. This eliminates the full pose + IK + physics + render
+             * pipeline for off-screen replays — the single biggest win when
+             * many replays are outside the view. */
+            float dx = (float) (Lerps.lerp(entity.getPrevX(), entity.getX(), context.tickDelta()) - camPos.x);
+            float dz = (float) (Lerps.lerp(entity.getPrevZ(), entity.getZ(), context.tickDelta()) - camPos.z);
+            float dot = dx * camDir.x + dz * camDir.z;
+            float distSq = dx * dx + dz * dz;
+
+            if (dot < -64F || distSq > 1024F * 1024F)
             {
                 continue;
             }

@@ -88,6 +88,7 @@ public class ModelFormRenderer extends FormRenderer<ModelForm> implements ITicka
     private boolean physicsAppliedThisRender;
     private boolean constraintsAppliedThisRender;
     private final Map<String, Float> poseFixByBone = new HashMap<>();
+    private Pose cachedPose;
 
     private IEntity entity = new StubEntity();
 
@@ -160,6 +161,15 @@ public class ModelFormRenderer extends FormRenderer<ModelForm> implements ITicka
 
     public Pose getPose()
     {
+        /* Cache the pose for the current frame — getPose() is called 2-3× per
+         * frame (from render3D, collectPoseFixByBone, and collectMatrices),
+         * each allocating a full Pose + K PoseTransform copies. Caching avoids
+         * the redundant copies and overlay blending. */
+        if (this.cachedPose != null)
+        {
+            return this.cachedPose;
+        }
+
         Pose pose = this.form.pose.get().copy();
         Pose overlay = this.form.poseOverlay.get();
 
@@ -170,7 +180,16 @@ public class ModelFormRenderer extends FormRenderer<ModelForm> implements ITicka
             this.applyPose(pose, newPose.get());
         }
 
+        this.cachedPose = pose;
+
         return pose;
+    }
+
+    /** Invalidate the cached pose — must be called at the start of each render
+     *  pass so the next getPose() recomputes. */
+    public void invalidatePoseCache()
+    {
+        this.cachedPose = null;
     }
 
     private void applyPose(Pose targetPose, Pose pose)
@@ -363,10 +382,22 @@ public class ModelFormRenderer extends FormRenderer<ModelForm> implements ITicka
             RenderSystem.enableCull();
         }
 
-        /* Render items */
-        this.captureMatrices(model);
+        /* Render items — only capture bone matrices when there's actually
+         * something that needs them (items, armor, or body parts). The capture
+         * does a full second bone-tree traversal + 2N Matrix4f allocations,
+         * so skipping it when unnecessary is a big win for models with many
+         * bones but no equipment/sub-parts. */
+        boolean needsBoneMatrices = stencilMap == null && (
+            !model.itemsMain.isEmpty() || !model.itemsOff.isEmpty() ||
+            !model.armorSlots.isEmpty() || !this.form.parts.getAllTyped().isEmpty()
+        );
 
-        if (stencilMap == null)
+        if (needsBoneMatrices)
+        {
+            this.captureMatrices(model);
+        }
+
+        if (stencilMap == null && needsBoneMatrices)
         {
             this.renderItems(target, model, stack, EquipmentSlot.MAINHAND, ModelTransformationMode.THIRD_PERSON_RIGHT_HAND, model.itemsMain, finalColor, overlay, light);
             this.renderItems(target, model, stack, EquipmentSlot.OFFHAND, ModelTransformationMode.THIRD_PERSON_LEFT_HAND, model.itemsOff, finalColor, overlay, light);
@@ -651,6 +682,8 @@ public class ModelFormRenderer extends FormRenderer<ModelForm> implements ITicka
 
         if (this.animator != null && model != null)
         {
+            this.invalidatePoseCache();
+
             Link link = this.form.texture.get();
             Link texture = link == null ? model.texture : link;
             Color contextColor = new Color().set(context.color, true);
@@ -788,6 +821,8 @@ public class ModelFormRenderer extends FormRenderer<ModelForm> implements ITicka
         /* Collect bones and add them to matrix list */
         if (this.animator != null && model != null)
         {
+            this.invalidatePoseCache();
+
             model.model.resetPose();
 
             this.animator.applyActions(entity, model, transition);
