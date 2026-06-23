@@ -177,6 +177,22 @@ public class UIFilmController extends UIElement implements GizmoViewport
     private StencilMap stencilMap = new StencilMap();
     private final GizmoInteraction gizmo = new GizmoInteraction(this);
 
+    /* Stencil picking throttle — avoids re-rendering all entities + glReadPixels
+     * every frame when nothing relevant changed (mouse stationary, not playing). */
+    private int stencilPickMouseX = Integer.MIN_VALUE;
+    private int stencilPickMouseY = Integer.MIN_VALUE;
+    private int stencilPickCursor = Integer.MIN_VALUE;
+    private boolean stencilPickAlt = false;
+    private boolean stencilPickPlaying = false;
+    private boolean stencilDirty = true;
+    private float stencilPickViewM30 = Float.NaN;
+    private float stencilPickViewM31 = Float.NaN;
+    private float stencilPickViewM32 = Float.NaN;
+
+    /* Cached inverse view rotation matrix — avoids allocating + inverting every frame. */
+    private final Matrix3f cachedInverseView = new Matrix3f();
+    private boolean cachedInverseViewValid = false;
+
     public final OrbitFilmCameraController orbit = new OrbitFilmCameraController(this);
     private int pov;
     private boolean paused;
@@ -412,6 +428,9 @@ public class UIFilmController extends UIElement implements GizmoViewport
             this.toggleControl();
         }
 
+        this.stencilDirty = true;
+        this.cachedInverseViewValid = false;
+
         this.editorController = new FilmEditorController(this.panel.getData(), this);
         this.editorController.createEntities();
 
@@ -421,9 +440,11 @@ public class UIFilmController extends UIElement implements GizmoViewport
         entities.putAll(this.editorController.getEntities());
     }
 
+    private static final IntObjectMap<IEntity> EMPTY_ENTITIES = new IntObjectHashMap<>();
+
     public IntObjectMap<IEntity> getEntities()
     {
-        return this.editorController == null ? new IntObjectHashMap<>() : this.editorController.getEntities();
+        return this.editorController == null ? EMPTY_ENTITIES : this.editorController.getEntities();
     }
 
     public Map<String, Integer> getActors()
@@ -1256,6 +1277,7 @@ public class UIFilmController extends UIElement implements GizmoViewport
 
     private void pickReplay(int index)
     {
+        this.stencilDirty = true;
         this.panel.replayEditor.setReplay(this.panel.getData().replays.getList().get(index));
 
         if (!this.panel.replayEditor.isVisible())
@@ -2310,6 +2332,40 @@ public class UIFilmController extends UIElement implements GizmoViewport
         }
 
         boolean altPressed = Window.isAltPressed();
+        boolean isPlaying = this.isPlaying();
+
+        /* Throttle: skip the expensive stencil re-render + glReadPixels when
+         * nothing relevant changed since the last pick. The pick result (which
+         * entity/bone is under the cursor) only changes when the mouse moves,
+         * the timeline cursor advances, Alt is toggled, or playback starts/
+         * stops. During playback entities move every frame so we always re-pick. */
+        boolean mouseChanged = context.mouseX != this.stencilPickMouseX || context.mouseY != this.stencilPickMouseY;
+        boolean cursorChanged = this.panel.getCursor() != this.stencilPickCursor;
+        boolean altChanged = altPressed != this.stencilPickAlt;
+        boolean playingChanged = isPlaying != this.stencilPickPlaying;
+        boolean viewChanged = this.panel.lastView.m30() != this.stencilPickViewM30
+            || this.panel.lastView.m31() != this.stencilPickViewM31
+            || this.panel.lastView.m32() != this.stencilPickViewM32;
+        boolean needRepick = this.stencilDirty || mouseChanged || cursorChanged || altChanged || playingChanged || viewChanged || isPlaying;
+
+        if (!needRepick)
+        {
+            /* Reuse last pick result — just re-draw the highlight overlay and
+             * tooltip without touching the GPU stencil pass at all. */
+            this.drawPickOverlay(context, area, altPressed);
+
+            return;
+        }
+
+        this.stencilPickMouseX = context.mouseX;
+        this.stencilPickMouseY = context.mouseY;
+        this.stencilPickCursor = this.panel.getCursor();
+        this.stencilPickAlt = altPressed;
+        this.stencilPickPlaying = isPlaying;
+        this.stencilPickViewM30 = this.panel.lastView.m30();
+        this.stencilPickViewM31 = this.panel.lastView.m31();
+        this.stencilPickViewM32 = this.panel.lastView.m32();
+        this.stencilDirty = false;
 
         RenderSystem.depthFunc(GL11.GL_LESS);
 
@@ -2317,7 +2373,15 @@ public class UIFilmController extends UIElement implements GizmoViewport
         MatrixStackUtils.cacheMatrices();
 
         RenderSystem.setProjectionMatrix(this.panel.lastProjection, VertexSorter.BY_Z);
-        RenderSystem.setInverseViewRotationMatrix(new Matrix3f(this.panel.lastView).invert());
+
+        /* Cache the inverse view rotation matrix — only recompute when it changes. */
+        if (viewChanged || !this.cachedInverseViewValid)
+        {
+            this.cachedInverseView.set(this.panel.lastView).invert();
+            this.cachedInverseViewValid = true;
+        }
+
+        RenderSystem.setInverseViewRotationMatrix(this.cachedInverseView);
 
         /* Render the stencil */
         MatrixStack worldStack = this.worldRenderContext.matrixStack();
@@ -2333,6 +2397,14 @@ public class UIFilmController extends UIElement implements GizmoViewport
 
         RenderSystem.depthFunc(GL11.GL_ALWAYS);
 
+        this.drawPickOverlay(context, area, altPressed);
+    }
+
+    /** Draw the picker-preview highlight overlay + tooltip from the cached pick
+     *  result without re-rendering the stencil. Called every frame regardless of
+     *  whether the stencil was re-rendered this frame. */
+    private void drawPickOverlay(UIContext context, Area area, boolean altPressed)
+    {
         this.hoveredReplayIndex = -1;
 
         if (this.canShowGizmo())

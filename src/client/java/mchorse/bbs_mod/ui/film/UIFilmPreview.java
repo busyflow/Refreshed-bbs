@@ -64,6 +64,15 @@ public class UIFilmPreview extends UIElement
     private List<AudioClip> clips = new ArrayList<>();
     private UIFilmPanel panel;
 
+    /* Cached viewport area — getViewport() is called 3-5× per frame; caching
+     * avoids allocating a Camera (with 2× Matrix4f) + Area each call. The
+     * Camera copy/projection was unused — only the Area matters. */
+    private final Area cachedViewport = new Area();
+    private int cachedVpAreaW = -1;
+    private int cachedVpAreaH = -1;
+    private int cachedVpVideoW = -1;
+    private int cachedVpVideoH = -1;
+
     public UIElement icons;
     private UIElement iconRow;
 
@@ -451,18 +460,25 @@ public class UIFilmPreview extends UIElement
         int w = this.area.w;
         int h = Math.max(2, this.area.h);
 
-        Camera camera = new Camera();
+        /* Return cached result when inputs haven't changed — avoids allocating
+         * a Camera + Area on every call (this runs 3-5× per frame). */
+        if (w == this.cachedVpAreaW && h == this.cachedVpAreaH
+            && width == this.cachedVpVideoW && height == this.cachedVpVideoH)
+        {
+            return this.cachedViewport;
+        }
 
-        camera.copy(this.panel.getWorldCamera());
-        camera.updatePerspectiveProjection(width, height);
+        this.cachedVpAreaW = w;
+        this.cachedVpAreaH = h;
+        this.cachedVpVideoW = width;
+        this.cachedVpVideoH = height;
 
         Vector2i size = Vectors.resize(width / (float) height, w, h);
-        Area area = new Area();
 
-        area.setSize(size.x, size.y);
-        area.setPos(this.area.mx() - area.w / 2, this.area.y + h / 2 - area.h / 2);
+        this.cachedViewport.setSize(size.x, size.y);
+        this.cachedViewport.setPos(this.area.mx() - this.cachedViewport.w / 2, this.area.y + h / 2 - this.cachedViewport.h / 2);
 
-        return area;
+        return this.cachedViewport;
     }
 
     public Area getToolbarArea()
