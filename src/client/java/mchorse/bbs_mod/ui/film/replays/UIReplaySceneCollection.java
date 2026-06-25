@@ -253,6 +253,24 @@ public class UIReplaySceneCollection extends UIReplayList
         return Colors.setA(Colors.WHITE, 0.6F);
     }
 
+    /**
+     * After flipping replay visibility via the eye icon, rebuild the film
+     * controller's editor entity set. {@link mchorse.bbs_mod.film.BaseFilmController#createEntities()}
+     * only spawns entities for replays whose {@code enabled} flag is true, so
+     * rebuilding here makes a disabled replay (or whole group) actually stop
+     * rendering AND animating inside the editor — not just during playback —
+     * which is what frees up FPS. Without this the editor keeps drawing the
+     * stale entity that existed before the toggle. Mirrors what the replay
+     * properties "Enabled" toggle already does.
+     */
+    private void refreshEntitiesAfterToggle()
+    {
+        if (this.panel != null && this.panel.getController() != null)
+        {
+            this.panel.getController().createEntities();
+        }
+    }
+
     @Override
     public boolean subMouseClicked(UIContext context)
     {
@@ -280,11 +298,13 @@ public class UIReplaySceneCollection extends UIReplayList
                     if (entry.isReplay())
                     {
                         entry.replay.enabled.toggle();
+                        this.refreshEntitiesAfterToggle();
                         return true;
                     }
                     else if (entry.isFolder())
                     {
                         this.toggleCategoryEnabled(entry.folderName);
+                        this.refreshEntitiesAfterToggle();
                         return true;
                     }
                 }
