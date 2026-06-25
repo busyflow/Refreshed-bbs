@@ -182,10 +182,48 @@ public class UIReplaySceneCollection extends UIReplayList
         return false;
     }
 
-    /** Toggle all replays in this category and its sub-categories on or off. */
+    /** Whether EVERY replay in this category (including sub-categories) is enabled. */
+    private boolean isCategoryFullyEnabled(String category)
+    {
+        if (this.panel.getData() == null) return false;
+
+        String prefix = Replay.normalizeCategory(category);
+        boolean any = false;
+
+        for (Replay r : this.panel.getData().replays.getList())
+        {
+            String rCat = Replay.normalizeCategory(r.category.get());
+
+            if (rCat.equals(prefix) || rCat.startsWith(prefix + "/") || (prefix.isEmpty() && rCat.isEmpty()))
+            {
+                any = true;
+
+                if (!r.enabled.get())
+                {
+                    return false;
+                }
+            }
+        }
+
+        return any;
+    }
+
+    /**
+     * Toggle every replay in this category and its sub-categories on or off.
+     *
+     * <p>The direction is deterministic and independent of the group's
+     * expanded/collapsed state: it always walks the full backing replay list
+     * (not just the visible rows), and decides based on whether the whole
+     * group is currently fully enabled. If all replays are on, one click turns
+     * them all off; otherwise (all off, or a mix) one click turns them all on.
+     * This removes the old "any enabled" ambiguity where a partially-enabled
+     * group could fail to fully disable or re-enable on a single click.
+     */
     private void toggleCategoryEnabled(String category)
     {
-        boolean enable = !this.isCategoryEnabled(category);
+        if (this.panel.getData() == null) return;
+
+        boolean enable = !this.isCategoryFullyEnabled(category);
         String prefix = Replay.normalizeCategory(category);
 
         for (Replay r : this.panel.getData().replays.getList())
@@ -220,15 +258,22 @@ public class UIReplaySceneCollection extends UIReplayList
     {
         if (context.mouseButton == 0 && this.area.isInside(context))
         {
-            int eyeX = this.area.x + this.area.w + EYE_ICON_X_OFFSET;
-            int index = this.scroll.getIndex(context.mouseX, context.mouseY);
+            int index = this.getHoveredIndex(context);
 
             if (index >= 0 && index < this.list.size())
             {
-                int rowY = this.area.y + index * this.scroll.scrollItemSize - (int) this.scroll.getScroll();
+                /* Generous, scroll-independent hit zone for the eye toggle.
+                 * The drawn icon is only 8px wide, so clicks frequently missed
+                 * it — that was the "doesn't always toggle" behaviour. We now
+                 * accept a click anywhere in the right-hand column, from a few
+                 * pixels left of the icon up to its right edge (kept clear of
+                 * the scrollbar). getHoveredIndex uses the exact same row
+                 * mapping as the renderer, so the resolved row always matches
+                 * the cursor regardless of the current scroll offset. */
+                int eyeLeft = this.area.ex() + EYE_ICON_X_OFFSET - 10;
+                int eyeRight = this.area.ex() + EYE_ICON_X_OFFSET + ICON_SIZE;
 
-                if (context.mouseX >= eyeX && context.mouseX <= eyeX + ICON_SIZE
-                    && context.mouseY >= rowY && context.mouseY < rowY + this.scroll.scrollItemSize)
+                if (context.mouseX >= eyeLeft && context.mouseX <= eyeRight)
                 {
                     ReplayListEntry entry = this.list.get(index);
 

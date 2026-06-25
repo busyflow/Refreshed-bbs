@@ -61,6 +61,12 @@ public class UIReplaysListPanel extends UIElement
         this.grid = new UIReplayGrid(panel, callback, formConsumer);
         this.scene = new UIReplaySceneCollection(callback, formConsumer, panel);
 
+        /* The scene-collection outliner is now the ONLY replay view. Force it
+         * on regardless of any persisted or legacy view-mode value so neither
+         * the grid nor the old flat list can ever be shown again. */
+        BBSSettings.replayListViewMode.set(2);
+        BBSSettings.replayListGridView.set(false);
+
         /* Mirror external refreshes into the grid and scene so they stay
          * in sync when they are the visible view. */
         this.replays.onAfterRefresh = () ->
@@ -104,10 +110,10 @@ public class UIReplaysListPanel extends UIElement
         this.togglePreview.w(BAR_ICON_SIZE);
 
         this.leftBar.add(this.addReplay, this.dupeReplay, this.removeReplay);
-        /* Preview toggle first so it ends up left of the layout toggle inside
-         * the row resizer — keeps the layout toggle pinned to the very right. */
-        this.rightBar.add(this.togglePreview, this.toggleGridView);
-        this.bar.add(this.leftBar, this.rightBar);
+        /* The view-mode (layout) and preview toggles were removed: the scene
+         * outliner is the only view now, and it never renders model previews,
+         * so both toggles became dead controls. */
+        this.bar.add(this.leftBar);
 
         this.replays.relative(this.content).x(0).y(0, BAR_HEIGHT).w(1F).h(1F, -BAR_HEIGHT);
         this.grid.relative(this.content).x(0).y(0, BAR_HEIGHT).w(1F).h(1F, -BAR_HEIGHT);

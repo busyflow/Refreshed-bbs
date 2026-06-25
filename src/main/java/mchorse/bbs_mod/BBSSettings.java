@@ -636,7 +636,7 @@ public class BBSSettings {
 		clickSound = builder.getBoolean("click_sound", false);
 		editorClipAutoName = builder.getBoolean("clip_auto_name", true);
 		replayListGridView = builder.getBoolean("replay_list_grid_view", false);
-		replayListViewMode = builder.getInt("replay_list_view_mode", 0, 0, 2);
+		replayListViewMode = builder.getInt("replay_list_view_mode", 2, 0, 2);
 		replayListShowPreview = builder.getBoolean("replay_list_show_preview", true);
 		keyframeVerticalGrid = builder.getBoolean("keyframe_vertical_grid", true);
 		keyframeHorizontalGrid = builder.getBoolean("keyframe_horizontal_grid", true);
