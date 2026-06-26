@@ -8,6 +8,7 @@ import mchorse.bbs_mod.utils.MathUtils;
 import mchorse.bbs_mod.utils.clips.Clip;
 import mchorse.bbs_mod.utils.keyframes.KeyframeChannel;
 import mchorse.bbs_mod.utils.keyframes.factories.KeyframeFactories;
+import io.netty.util.collection.IntObjectMap;
 
 import java.util.List;
 
@@ -49,6 +50,22 @@ public class LookActionClip extends ActionClip
      *  matches the {@link mchorse.bbs_mod.camera.clips.overwrite.KeyframeClip#channels}
      *  pattern so a generic UI can iterate them without reflection. */
     public final KeyframeChannel<Float>[] channels;
+
+    /**
+     * Live entity map (keyed by replay index) for the film currently being
+     * applied, set by the film controller right before it runs client
+     * actions. Lets the look-at read the target replay's ACTUAL rendered
+     * position each tick — which reflects position keyframes, relative
+     * offset and looping — instead of re-interpolating the raw position
+     * keyframes (the "true origin"). Falls back to keyframes when null or
+     * the target has no live entity (e.g. disabled). Client render thread
+     * only, so a plain static is safe. */
+    public static IntObjectMap<IEntity> liveEntities;
+
+    public static void setLiveEntities(IntObjectMap<IEntity> entities)
+    {
+        liveEntities = entities;
+    }
 
     @SuppressWarnings("unchecked")
     public LookActionClip()
@@ -124,16 +141,34 @@ public class LookActionClip extends ActionClip
         }
 
         /* Eye-to-eye aim so the head doesn't tilt toward the target's
-         * feet at close range. 1.62 = vanilla player eye height; the
-         * actor's own eye height is honoured for the source. */
+         * feet at close range. The actor's own eye height is honoured for
+         * the source; the target's eye height comes from its live entity
+         * when available, else the vanilla 1.62 fallback. */
         double eyeSelf = entity.getEyeHeight();
-        double eyeTarget = 1.62D;
+
+        /* Resolve the target's LIVE entity (keyed by replay index) so we
+         * track where it is actually rendered this tick, not the raw
+         * position keyframes. */
+        IEntity targetEntity = liveEntities == null ? null : liveEntities.get(targetIndex);
+
+        double eyeTarget = targetEntity != null ? targetEntity.getEyeHeight() : 1.62D;
 
         /* CURRENT-tick look-at — direction from this actor's current
          * position toward the target's current position. */
-        double tx = target.keyframes.x.interpolate(tick);
-        double ty = target.keyframes.y.interpolate(tick);
-        double tz = target.keyframes.z.interpolate(tick);
+        double tx, ty, tz;
+
+        if (targetEntity != null)
+        {
+            tx = targetEntity.getX();
+            ty = targetEntity.getY();
+            tz = targetEntity.getZ();
+        }
+        else
+        {
+            tx = target.keyframes.x.interpolate(tick);
+            ty = target.keyframes.y.interpolate(tick);
+            tz = target.keyframes.z.interpolate(tick);
+        }
 
         double ax = entity.getX();
         double ay = entity.getY();
@@ -165,9 +200,20 @@ public class LookActionClip extends ActionClip
         float headYawBlendPrev = sample(this.headYaw, localTick - 1F);
         float bodyYawBlendPrev = sample(this.bodyYaw, localTick - 1F);
 
-        double prevTx = target.keyframes.x.interpolate(tick - 1);
-        double prevTy = target.keyframes.y.interpolate(tick - 1);
-        double prevTz = target.keyframes.z.interpolate(tick - 1);
+        double prevTx, prevTy, prevTz;
+
+        if (targetEntity != null)
+        {
+            prevTx = targetEntity.getPrevX();
+            prevTy = targetEntity.getPrevY();
+            prevTz = targetEntity.getPrevZ();
+        }
+        else
+        {
+            prevTx = target.keyframes.x.interpolate(tick - 1);
+            prevTy = target.keyframes.y.interpolate(tick - 1);
+            prevTz = target.keyframes.z.interpolate(tick - 1);
+        }
 
         double prevAx = entity.getPrevX();
         double prevAy = entity.getPrevY();

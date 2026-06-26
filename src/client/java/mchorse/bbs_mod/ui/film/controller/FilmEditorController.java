@@ -81,6 +81,7 @@ public class FilmEditorController extends BaseFilmController
         {
             replay.keyframes.apply(ticks, entity, entity == this.controller.getControlled() ? groups : null);
             mchorse.bbs_mod.film.BaseFilmController.applyLimbPhaseOffset(replay, entity);
+            mchorse.bbs_mod.actions.types.LookActionClip.setLiveEntities(this.getEntities());
             replay.applyClientActions(ticks, entity, this.film);
         }
 
