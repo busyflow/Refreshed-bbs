@@ -700,8 +700,15 @@ public class UITrackpad extends UIBaseTextbox
 
             if (BBSSettings.enableTrackpadIncrements.get() || this.area.isInside(context))
             {
-                this.plusOne.render(context.batcher, plus ? 0x22ffffff : 0x0affffff, padding);
-                this.minusOne.render(context.batcher, minus ? 0x22ffffff : 0x0affffff, padding);
+                int arrowRadius = BBSSettings.sliderRoundness.get();
+                int plusColor = plus ? 0x22ffffff : 0x0affffff;
+                int minusColor = minus ? 0x22ffffff : 0x0affffff;
+
+                /* minusOne is the left button, plusOne the right — round only the OUTER corners so the
+                 * faint button fill follows the rounded trackpad body instead of poking square nubs past
+                 * it. The inner edge stays square so it joins the body seamlessly. */
+                context.batcher.roundBoxForced(this.minusOne.x, this.minusOne.y, this.minusOne.w, this.minusOne.h, minusColor, arrowRadius, 0, 0, arrowRadius);
+                context.batcher.roundBoxForced(this.plusOne.x, this.plusOne.y, this.plusOne.w, this.plusOne.h, plusColor, 0, arrowRadius, arrowRadius, 0);
 
                 context.batcher.icon(Icons.MOVE_LEFT, minus ? Colors.WHITE : Colors.setA(Colors.WHITE, 0.5F), x + (this.plusOne.w - Icons.MOVE_LEFT.w) / 2, y + (h - 16) / 2);
                 context.batcher.icon(Icons.MOVE_RIGHT, plus ? Colors.WHITE : Colors.setA(Colors.WHITE, 0.5F), x + w - this.minusOne.w + (this.minusOne.w - Icons.MOVE_RIGHT.w) / 2, y + (h - 16) / 2);
