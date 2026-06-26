@@ -517,14 +517,26 @@ public class UISliderTrackpad extends UIElement
         int fillColor = Colors.setA(primary, this.dragging ? DRAG_VALUE_ALPHA : VALUE_ALPHA);
         int handleColor = this.dragging ? Colors.WHITE : Colors.setA(Colors.WHITE, this.handleArea.isInside(context) ? HANDLE_HOVER_ALPHA : HANDLE_ALPHA);
 
-        this.area.render(context.batcher, BBSSettings.inputSurface());
+        int radius = BBSSettings.sliderRoundness.get();
+
+        context.batcher.roundedBox(this.area.x, this.area.y, this.area.w, this.area.h, radius, BBSSettings.inputSurface());
 
         if (this.hasSliderRange())
         {
-            context.batcher.box(this.area.x, this.area.y, fillX, this.area.ey(), fillColor);
+            int fillWidth = fillX - this.area.x;
+
+            /* Active progress — rounded on the left to match the track, squared on the right where
+             * the handle sits over it (roundedBoxSides falls back to a plain box when radius is 0). */
+            if (fillWidth > 0)
+            {
+                context.batcher.roundedBoxSides(this.area.x, this.area.y, fillWidth, this.area.h, radius, fillColor, true, false);
+            }
+
             context.batcher.box(fillX - 1, this.area.y, fillX + 1, this.area.ey(), Colors.setA(primary, MARKER_ALPHA));
 
-            context.batcher.box(this.handleArea.x, this.handleArea.y, this.handleArea.ex(), this.handleArea.ey(), handleColor);
+            /* Handle — rounded pill, capped at half the handle's shorter side; 0 = square. */
+            int handleRadius = Math.min(radius, Math.min(this.handleArea.w, this.handleArea.h) / 2);
+            context.batcher.roundedBox(this.handleArea.x, this.handleArea.y, this.handleArea.w, this.handleArea.h, handleRadius, handleColor);
         }
 
         FontRenderer font = context.batcher.getFont();

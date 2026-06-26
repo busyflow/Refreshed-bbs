@@ -86,6 +86,7 @@ public class BBSSettings {
 	public static ValueBoolean enableTrackpadScrolling;
 	public static ValueInt userIntefaceScale;
 	public static ValueInt interfaceRoundness;
+	public static ValueInt sliderRoundness;
 	public static ValueBoolean codexRounding;
 	public static ValueInt tooltipStyle;
 	public static ValueInt theme;
@@ -709,6 +710,9 @@ public class BBSSettings {
 		ambienceStrength.invisible();
 		interfaceRoundness = builder.getInt("interface_roundness", 0, 0, 0);
 		interfaceRoundness.invisible();
+		/* Adjustable corner radius for sliders only (ported slider rounding).
+		 * Default 7 matches the rest of the UI's pinned roundness; 0 = square. */
+		sliderRoundness = builder.getInt("slider_roundness", 7, 0, 16);
 		codexRounding = builder.getBoolean("codex_rounding", false);
 		codexRounding.invisible();
 

@@ -23,6 +23,10 @@ import net.minecraft.client.render.VertexFormats;
 import net.minecraft.client.util.math.MatrixStack;
 import org.joml.Matrix4f;
 import org.lwjgl.opengl.GL11;
+import org.lwjgl.opengl.GL12;
+import mchorse.bbs_mod.utils.resources.Pixels;
+
+import java.nio.ByteBuffer;
 
 import java.util.List;
 import java.util.function.Supplier;
@@ -1239,6 +1243,261 @@ public class Batcher2D
 
     public void flush()
     {
+        this.context.draw();
+    }
+
+    /* ====================================================================
+     * Rounded-rectangle primitives (ported from bbs-refreshed-addon).
+     *
+     * Anti-aliased rounded corners without a custom shader: a 64x64 RGBA
+     * alpha mask holds one quarter-circle (white RGB, alpha = sub-pixel
+     * coverage). A rounded rect is drawn as a 9-slice in a single
+     * POSITION_TEXTURE_COLOR batch; the four corner cells sample the mask
+     * quadrant (UV mirrored per corner) and the five edge/center cells
+     * sample UV(1,1) so the body is solid.
+     *
+     * Self-contained and additive: when the radius is below a usable
+     * minimum these fall back to the plain {@link #box}, so radius 0
+     * reproduces the original square render exactly.
+     * ==================================================================== */
+
+    private static final float ROUNDED_RECT_MIN_RADIUS = 0.5F;
+    private static final int ROUNDED_RECT_MASK_SIZE = 64;
+    private static volatile Texture roundedRectMask;
+
+    private static float clampRoundedRectRadius(float w, float h, float radius)
+    {
+        return Math.min(radius, Math.min(w * 0.5F, h * 0.5F));
+    }
+
+    private Texture getRoundedRectMask()
+    {
+        Texture cached = roundedRectMask;
+
+        if (cached != null && cached.isValid())
+        {
+            return cached;
+        }
+
+        synchronized (Batcher2D.class)
+        {
+            cached = roundedRectMask;
+
+            if (cached != null && cached.isValid())
+            {
+                return cached;
+            }
+
+            cached = buildRoundedRectMask(ROUNDED_RECT_MASK_SIZE);
+            roundedRectMask = cached;
+
+            return cached;
+        }
+    }
+
+    private static Texture buildRoundedRectMask(int size)
+    {
+        Pixels pixels = Pixels.fromSize(size, size);
+        ByteBuffer buf = pixels.getBuffer();
+        float maxR = size - 1;
+
+        buf.position(0);
+
+        for (int y = 0; y < size; y++)
+        {
+            for (int x = 0; x < size; x++)
+            {
+                float dx = maxR - x;
+                float dy = maxR - y;
+                float d = (float) Math.sqrt(dx * dx + dy * dy);
+                float a = Math.max(0F, Math.min(1F, maxR - d + 0.5F));
+                int alpha = Math.round(a * 255F);
+
+                buf.put((byte) 255);
+                buf.put((byte) 255);
+                buf.put((byte) 255);
+                buf.put((byte) alpha);
+            }
+        }
+
+        buf.position(0);
+
+        Texture texture = Texture.textureFromPixels(pixels, GL11.GL_LINEAR);
+
+        texture.bind();
+        texture.setWrap(GL12.GL_CLAMP_TO_EDGE);
+        texture.unbind();
+        texture.setClearable(false);
+
+        return texture;
+    }
+
+    private static void emitMaskQuad(BufferBuilder b, Matrix4f m,
+        float x0, float y0, float x1, float y1,
+        float u00, float v00, float u10, float v10, float u11, float v11, float u01, float v01,
+        int color)
+    {
+        b.vertex(m, x0, y1, 0F).texture(u01, v01).color(color).next();
+        b.vertex(m, x1, y1, 0F).texture(u11, v11).color(color).next();
+        b.vertex(m, x1, y0, 0F).texture(u10, v10).color(color).next();
+        b.vertex(m, x0, y1, 0F).texture(u01, v01).color(color).next();
+        b.vertex(m, x1, y0, 0F).texture(u10, v10).color(color).next();
+        b.vertex(m, x0, y0, 0F).texture(u00, v00).color(color).next();
+    }
+
+    private static void emitRoundedSliceMask(BufferBuilder b, Matrix4f m,
+        float x, float y, float w, float h, float r, int color)
+    {
+        float x0 = x;
+        float y0 = y;
+        float x1 = x + w;
+        float y1 = y + h;
+        float xa = x0 + r;
+        float xb = x1 - r;
+        float ya = y0 + r;
+        float yb = y1 - r;
+        boolean hasMidW = xb > xa;
+        boolean hasMidH = yb > ya;
+
+        emitMaskQuad(b, m, x0, y0, xa, ya, 0F, 0F, 1F, 0F, 1F, 1F, 0F, 1F, color); /* TL */
+        emitMaskQuad(b, m, xb, y0, x1, ya, 1F, 0F, 0F, 0F, 0F, 1F, 1F, 1F, color); /* TR */
+        emitMaskQuad(b, m, xb, yb, x1, y1, 1F, 1F, 0F, 1F, 0F, 0F, 1F, 0F, color); /* BR */
+        emitMaskQuad(b, m, x0, yb, xa, y1, 0F, 1F, 1F, 1F, 1F, 0F, 0F, 0F, color); /* BL */
+
+        if (hasMidW)
+        {
+            emitMaskQuad(b, m, xa, y0, xb, ya, 1F, 1F, 1F, 1F, 1F, 1F, 1F, 1F, color);
+            emitMaskQuad(b, m, xa, yb, xb, y1, 1F, 1F, 1F, 1F, 1F, 1F, 1F, 1F, color);
+        }
+        if (hasMidH)
+        {
+            emitMaskQuad(b, m, x0, ya, xa, yb, 1F, 1F, 1F, 1F, 1F, 1F, 1F, 1F, color);
+            emitMaskQuad(b, m, xb, ya, x1, yb, 1F, 1F, 1F, 1F, 1F, 1F, 1F, 1F, color);
+        }
+        if (hasMidW && hasMidH)
+        {
+            emitMaskQuad(b, m, xa, ya, xb, yb, 1F, 1F, 1F, 1F, 1F, 1F, 1F, 1F, color);
+        }
+    }
+
+    private static void emitRoundedSliceMaskSides(BufferBuilder b, Matrix4f m,
+        float x, float y, float w, float h, float r, int color,
+        boolean roundLeft, boolean roundRight)
+    {
+        float x0 = x;
+        float y0 = y;
+        float x1 = x + w;
+        float y1 = y + h;
+        float xa = roundLeft  ? x0 + r : x0;
+        float xb = roundRight ? x1 - r : x1;
+        float ya = y0 + r;
+        float yb = y1 - r;
+        boolean hasMidW = xb > xa;
+        boolean hasMidH = yb > ya;
+
+        if (roundLeft)
+        {
+            emitMaskQuad(b, m, x0, y0, xa, ya, 0F, 0F, 1F, 0F, 1F, 1F, 0F, 1F, color);
+            emitMaskQuad(b, m, x0, yb, xa, y1, 0F, 1F, 1F, 1F, 1F, 0F, 0F, 0F, color);
+        }
+        if (roundRight)
+        {
+            emitMaskQuad(b, m, xb, y0, x1, ya, 1F, 0F, 0F, 0F, 0F, 1F, 1F, 1F, color);
+            emitMaskQuad(b, m, xb, yb, x1, y1, 1F, 1F, 0F, 1F, 0F, 0F, 1F, 0F, color);
+        }
+
+        if (hasMidW)
+        {
+            emitMaskQuad(b, m, xa, y0, xb, ya, 1F, 1F, 1F, 1F, 1F, 1F, 1F, 1F, color);
+            emitMaskQuad(b, m, xa, yb, xb, y1, 1F, 1F, 1F, 1F, 1F, 1F, 1F, 1F, color);
+        }
+        if (hasMidH)
+        {
+            if (roundLeft)
+            {
+                emitMaskQuad(b, m, x0, ya, xa, yb, 1F, 1F, 1F, 1F, 1F, 1F, 1F, 1F, color);
+            }
+            if (roundRight)
+            {
+                emitMaskQuad(b, m, xb, ya, x1, yb, 1F, 1F, 1F, 1F, 1F, 1F, 1F, 1F, color);
+            }
+        }
+        if (hasMidW && hasMidH)
+        {
+            emitMaskQuad(b, m, xa, ya, xb, yb, 1F, 1F, 1F, 1F, 1F, 1F, 1F, 1F, color);
+        }
+    }
+
+    /** Filled rounded rectangle (single flat color). Falls back to a plain box below a usable radius. */
+    public void roundedBox(float x, float y, float w, float h, float radius, int color)
+    {
+        if (w <= 0F || h <= 0F)
+        {
+            return;
+        }
+
+        float r = clampRoundedRectRadius(w, h, radius);
+
+        if (r < ROUNDED_RECT_MIN_RADIUS)
+        {
+            this.box(x, y, x + w, y + h, color);
+
+            return;
+        }
+
+        Texture mask = this.getRoundedRectMask();
+        Matrix4f matrix4f = this.context.getMatrices().peek().getPositionMatrix();
+        BufferBuilder builder = Tessellator.getInstance().getBuffer();
+
+        RenderSystem.enableBlend();
+        RenderSystem.setShaderTexture(0, mask.id);
+        RenderSystem.setShader(GameRenderer::getPositionTexColorProgram);
+        builder.begin(VertexFormat.DrawMode.TRIANGLES, VertexFormats.POSITION_TEXTURE_COLOR);
+
+        emitRoundedSliceMask(builder, matrix4f, x, y, w, h, r, color);
+
+        BufferRenderer.drawWithGlobalProgram(builder.end());
+
+        this.context.draw();
+    }
+
+    /** Like {@link #roundedBox} but only the left and/or right side is rounded - a half-pill cap. */
+    public void roundedBoxSides(float x, float y, float w, float h, float radius, int color, boolean roundLeft, boolean roundRight)
+    {
+        if (w <= 0F || h <= 0F)
+        {
+            return;
+        }
+
+        if (!roundLeft && !roundRight)
+        {
+            this.box(x, y, x + w, y + h, color);
+
+            return;
+        }
+
+        float r = clampRoundedRectRadius(w, h, radius);
+
+        if (r < ROUNDED_RECT_MIN_RADIUS)
+        {
+            this.box(x, y, x + w, y + h, color);
+
+            return;
+        }
+
+        Texture mask = this.getRoundedRectMask();
+        Matrix4f matrix4f = this.context.getMatrices().peek().getPositionMatrix();
+        BufferBuilder builder = Tessellator.getInstance().getBuffer();
+
+        RenderSystem.enableBlend();
+        RenderSystem.setShaderTexture(0, mask.id);
+        RenderSystem.setShader(GameRenderer::getPositionTexColorProgram);
+        builder.begin(VertexFormat.DrawMode.TRIANGLES, VertexFormats.POSITION_TEXTURE_COLOR);
+
+        emitRoundedSliceMaskSides(builder, matrix4f, x, y, w, h, r, color, roundLeft, roundRight);
+
+        BufferRenderer.drawWithGlobalProgram(builder.end());
+
         this.context.draw();
     }
 }
