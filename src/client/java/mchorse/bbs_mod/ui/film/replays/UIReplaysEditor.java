@@ -537,7 +537,22 @@ public class UIReplaysEditor extends UIElement {
         this.actionsToggle = new UIIcon(Icons.ACTION, b -> this.toggleActionsMode());
         this.actionsToggle.iconColor(Colors.WHITE).hoverColor(Colors.WHITE).activeColor(Colors.WHITE);
         this.actionsToggle.tooltip(UIKeys.FILM_OPEN_ACTION_EDITOR, Direction.RIGHT);
-        this.iconBar.add(this.actionsToggle.marginLeft(8));
+
+        /* Vertical divider drawn just left of the action-editor toggle to set it
+         * apart from the keyframe-tab buttons (it's a different mode, not another
+         * tab). UIRenderable takes no row space, so it doesn't shift the icons. */
+        this.iconBar.add(new UIRenderable(context -> {
+            if (this.actionsToggle.area.w > 0)
+            {
+                int dx = this.actionsToggle.area.x - 5;
+
+                context.batcher.box(dx, this.iconBar.area.y + 3, dx + 1, this.iconBar.area.ey() - 3, Colors.A50 | Colors.WHITE);
+            }
+        }));
+
+        /* Smaller left margin pulls the toggle a few px left so it sits inside the
+         * label column instead of poking into the keyframe ruler. */
+        this.iconBar.add(this.actionsToggle.marginLeft(3));
 
         this.setCategory(ReplayCategory.PLAYER);
 
