@@ -680,7 +680,7 @@ public class UITrackpad extends UIBaseTextbox
         }
         else
         {
-            this.area.render(context.batcher, BBSSettings.inputSurface());
+            context.batcher.roundBoxForced(this.area.x, this.area.y, this.area.w, this.area.h, BBSSettings.inputSurface(), BBSSettings.sliderRoundness.get());
 
             if (dragging)
             {
