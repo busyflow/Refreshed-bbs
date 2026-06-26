@@ -694,7 +694,11 @@ public class UIReplaysEditor extends UIElement {
         this.categoryGroup = group;
 
         this.replayProperties.setReplay(null);
-        this.filmPanel.actionEditor.setClips(null);
+        /* Bind the action editor to the GROUP's own action track so it opens
+         * and edits there when a group is selected. Clips added here are
+         * applied to every member replay at runtime (see
+         * Replay.applyClientActions) without living in any member's track. */
+        this.filmPanel.actionEditor.setClips(group == null ? null : group.actions);
         this.updateChannelsList();
     }
 

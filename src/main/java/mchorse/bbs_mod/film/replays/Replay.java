@@ -194,6 +194,25 @@ public class Replay extends ValueGroup
                 actionClip.applyClient(entity, film, this, tick);
             }
         }
+
+        /* Group-level action clips: apply each matching category group's
+         * client action clips to THIS member replay individually (owner =
+         * this), so e.g. a single "look" clip placed on a group makes every
+         * member look at the target — without copying any clip into the
+         * member's own action track. */
+        if (film != null)
+        {
+            for (ReplayCategoryGroup group : film.categoryGroups.peekCascadeActions(this.category.get()))
+            {
+                for (Clip clip : group.actions.getClips(tick))
+                {
+                    if (clip instanceof ActionClip actionClip && actionClip.isClient())
+                    {
+                        actionClip.applyClient(entity, film, this, tick);
+                    }
+                }
+            }
+        }
     }
 
     public int getTick(int tick)

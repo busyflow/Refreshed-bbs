@@ -1,6 +1,8 @@
 package mchorse.bbs_mod.film.replays;
 
+import mchorse.bbs_mod.BBSMod;
 import mchorse.bbs_mod.settings.values.core.ValueGroup;
+import mchorse.bbs_mod.utils.clips.Clips;
 import mchorse.bbs_mod.utils.colors.Color;
 import mchorse.bbs_mod.utils.keyframes.KeyframeChannel;
 import mchorse.bbs_mod.utils.keyframes.factories.KeyframeFactories;
@@ -44,6 +46,14 @@ public class ReplayCategoryGroup extends ValueGroup
      */
     public final KeyframeChannel<Transform> transform = new KeyframeChannel<>("transform", KeyframeFactories.TRANSFORM);
 
+    /**
+     * Group-level action clips. Applied to EVERY member replay individually at
+     * runtime (see {@code Replay.applyClientActions}) without copying any clip
+     * into the members' own action tracks. Lets a single "look" clip on the
+     * group make all its members look at a target, edited in one place.
+     */
+    public final Clips actions = new Clips("actions", BBSMod.getFactoryActionClips());
+
     public ReplayCategoryGroup(String id)
     {
         super(id);
@@ -51,6 +61,7 @@ public class ReplayCategoryGroup extends ValueGroup
         this.add(this.visible);
         this.add(this.color);
         this.add(this.transform);
+        this.add(this.actions);
     }
 
     /**
@@ -61,5 +72,11 @@ public class ReplayCategoryGroup extends ValueGroup
     public boolean hasAnyKeyframes()
     {
         return !this.visible.isEmpty() || !this.color.isEmpty() || !this.transform.isEmpty();
+    }
+
+    /** @return {@code true} if the group has at least one action clip. */
+    public boolean hasAnyActions()
+    {
+        return !this.actions.get().isEmpty();
     }
 }

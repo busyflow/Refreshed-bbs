@@ -110,6 +110,45 @@ public class ReplayCategoryGroups extends ValueGroup
     }
 
     /**
+     * Like {@link #peekCascade} but returns groups along the category path
+     * that have at least one ACTION clip (instead of keyframes). Used by
+     * {@code Replay.applyClientActions} so a group's action clips (e.g. a
+     * "look" clip) are applied to every member replay individually, without
+     * copying any clip into the member's own action track.
+     */
+    public List<ReplayCategoryGroup> peekCascadeActions(String category)
+    {
+        List<ReplayCategoryGroup> cascade = new ArrayList<>();
+        String normalized = Replay.normalizeCategory(category);
+
+        if (normalized.isEmpty())
+        {
+            return cascade;
+        }
+
+        StringBuilder path = new StringBuilder();
+
+        for (String segment : normalized.split("/"))
+        {
+            if (path.length() > 0)
+            {
+                path.append('/');
+            }
+
+            path.append(segment);
+
+            ReplayCategoryGroup group = this.groups.get(path.toString());
+
+            if (group != null && group.hasAnyActions())
+            {
+                cascade.add(group);
+            }
+        }
+
+        return cascade;
+    }
+
+    /**
      * Rename an existing group (when the user renames the underlying
      * category). No-op if the source doesn't exist or the destination
      * already exists.
@@ -134,6 +173,7 @@ public class ReplayCategoryGroups extends ValueGroup
         renamed.visible.copyKeyframes(group.visible);
         renamed.color.copyKeyframes(group.color);
         renamed.transform.copyKeyframes(group.transform);
+        renamed.actions.fromData(group.actions.toData());
 
         this.groups.put(newName, renamed);
         this.add(renamed);
@@ -183,6 +223,7 @@ public class ReplayCategoryGroups extends ValueGroup
             renamed.visible.copyKeyframes(source.visible);
             renamed.color.copyKeyframes(source.color);
             renamed.transform.copyKeyframes(source.transform);
+            renamed.actions.fromData(source.actions.toData());
 
             this.groups.put(renamed.getId(), renamed);
             this.add(renamed);
@@ -219,7 +260,7 @@ public class ReplayCategoryGroups extends ValueGroup
         {
             /* Skip empty groups — keeps saved files clean and avoids
              * resurrecting groups for deleted categories. */
-            if (entry.getValue().hasAnyKeyframes())
+            if (entry.getValue().hasAnyKeyframes() || entry.getValue().hasAnyActions())
             {
                 data.put(entry.getKey(), entry.getValue().toData());
             }
