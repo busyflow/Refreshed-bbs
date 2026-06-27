@@ -714,6 +714,7 @@
     "bbs.ui.film.replay.relative-tooltip":  "When enabled, this replay will be rendered relative to the camera",
     "bbs.ui.film.replay.replay":  "Replay",
     "bbs.ui.film.replay.shadow":  "Shadow",
+    "bbs.ui.film.replay.section.other":  "Other",
     "bbs.ui.film.replay.particle_sprint":  "Sprint particles",
     "bbs.ui.film.replay.particle_sprint-tooltip":  "When on, this replay puffs the vanilla block-dust particles beneath the actor while sprinting + grounded + moving — same effect a real player gets while sprinting.",
     "bbs.ui.film.replay.particle_sprint_disable":  "Disable sprint particles",

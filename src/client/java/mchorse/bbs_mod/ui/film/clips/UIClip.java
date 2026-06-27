@@ -59,6 +59,7 @@ import mchorse.bbs_mod.ui.film.clips.widgets.UIEnvelope;
 import mchorse.bbs_mod.ui.framework.UIContext;
 import mchorse.bbs_mod.ui.framework.elements.UIElement;
 import mchorse.bbs_mod.ui.framework.elements.UIScrollView;
+import mchorse.bbs_mod.ui.framework.elements.UISection;
 import mchorse.bbs_mod.ui.framework.elements.buttons.UIToggle;
 import mchorse.bbs_mod.ui.framework.elements.input.UITrackpad;
 import mchorse.bbs_mod.ui.framework.elements.input.text.UITextbox;
@@ -176,6 +177,19 @@ public abstract class UIClip <T extends Clip> extends UIElement
         return UI.label(key).background(() -> BBSSettings.primaryColor(Colors.A50));
     }
 
+    /**
+     * Wrap a group of fields into a collapsible section (ported from bbs-fs 2.3.1+).
+     * Shared helper so clip panels can group their parameters consistently.
+     */
+    protected UISection section(IKey title, UIElement... fields)
+    {
+        UISection section = new UISection(title);
+
+        section.fields.add(fields);
+
+        return section;
+    }
+
     public UIClip(T clip, IUIClipsDelegate editor)
     {
         this.clip = clip;
@@ -227,14 +241,14 @@ public abstract class UIClip <T extends Clip> extends UIElement
     {
         this.panels.add(UIClip.label(UIKeys.CAMERA_PANELS_TITLE), this.title);
         this.panels.add(this.enabled.marginBottom(UIConstants.SECTION_GAP));
-        this.panels.add(UI.column(UIClip.label(UIKeys.CAMERA_PANELS_METRICS), UI.row(this.layer, this.tick), this.duration));
+        this.panels.add(this.section(UIKeys.CAMERA_PANELS_METRICS, UI.row(this.layer, this.tick), this.duration));
 
         this.addEnvelopes();
     }
 
     protected void addEnvelopes()
     {
-        this.panels.add(UI.column(UIClip.label(UIKeys.CAMERA_PANELS_ENVELOPES_TITLE), this.envelope).marginTop(UIConstants.SECTION_GAP));
+        this.panels.add(this.section(UIKeys.CAMERA_PANELS_ENVELOPES_TITLE, this.envelope).marginTop(UIConstants.SECTION_GAP));
     }
 
     public void handleUndo(IUndo<ValueGroup> undo, boolean redo)
