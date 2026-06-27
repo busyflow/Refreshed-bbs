@@ -104,6 +104,9 @@ public class UIReplaysEditor extends UIElement {
     public Map<ReplayCategory, UIIcon> tabButtons = new HashMap<>();
     private ReplayCategory category = ReplayCategory.PLAYER;
 
+    /** Width of the vertical category bar on the left (ported from bbs-fs 2.3.1+). */
+    private static final int CATEGORY_BAR_WIDTH = 20;
+
     /* Keyframes */
     public UIKeyframeEditor keyframeEditor;
     private UIClipsPanel actionTimeline;
@@ -482,39 +485,31 @@ public class UIReplaysEditor extends UIElement {
         this.replayProperties.attachReplayList(this.replaysList);
 
         this.iconBar = new UIElement();
-        this.iconBar.relative(this).x(0).y(0).h(20).row(0).resize();
+        this.iconBar.relative(this).x(0).y(0).w(CATEGORY_BAR_WIDTH).h(1F).column(0).stretch();
 
         this.iconBar.add(
                 new UIRenderable(context -> {
-                    /* Render background matching track names container */
-                    int labelWidth = this.getLabelWidth();
+                    /* Vertical category bar background spanning the full height (ported from bbs-fs 2.3.1+). */
                     Area area = this.iconBar.area;
 
-                    /* Match the pitch-black ruler band of the timeline so they align visually */
-                    context.batcher.box(area.x, area.y, area.x + labelWidth, area.ey(), UIKeyframes.RULER_COLOR);
+                    context.batcher.box(area.x, area.y, area.ex(), area.ey(), UIKeyframes.RULER_COLOR);
 
-                    /* Render active tab indicator */
+                    /* Active tab indicator: accent bar on the LEFT edge of the active icon. */
                     UIIcon activeIcon = this.tabButtons.get(this.category);
 
-                    if (activeIcon != null) {
+                    if (activeIcon != null && activeIcon.getParent() != null) {
                         int color = BBSSettings.primaryColor.get();
                         Area iconArea = activeIcon.area;
 
-                        context.batcher.box(
-                                iconArea.x,
-                                iconArea.ey() - 2,
-                                iconArea.ex(),
-                                iconArea.ey(),
-                                Colors.A100 | color
-                        );
-                        context.batcher.gradientVBox(
-                                iconArea.x,
-                                iconArea.y,
-                                iconArea.ex(),
-                                iconArea.ey() - 2,
-                                color,
-                                Colors.A75 | color
-                        );
+                        context.batcher.box(iconArea.x, iconArea.y, iconArea.x + 2, iconArea.ey(), Colors.A100 | color);
+                        context.batcher.box(iconArea.x + 2, iconArea.y, iconArea.ex(), iconArea.ey(), Colors.A75 | color);
+                    }
+
+                    /* Horizontal divider just above the action-editor toggle pinned at the bottom. */
+                    if (this.actionsToggle != null && this.actionsToggle.area.h > 0) {
+                        int dy = this.actionsToggle.area.y - 3;
+
+                        context.batcher.box(area.x + 3, dy, area.ex() - 3, dy + 1, Colors.A50 | Colors.WHITE);
                     }
                 })
         );
@@ -538,21 +533,10 @@ public class UIReplaysEditor extends UIElement {
         this.actionsToggle.iconColor(Colors.WHITE).hoverColor(Colors.WHITE).activeColor(Colors.WHITE);
         this.actionsToggle.tooltip(UIKeys.FILM_OPEN_ACTION_EDITOR, Direction.RIGHT);
 
-        /* Vertical divider drawn just left of the action-editor toggle to set it
-         * apart from the keyframe-tab buttons (it's a different mode, not another
-         * tab). UIRenderable takes no row space, so it doesn't shift the icons. */
-        this.iconBar.add(new UIRenderable(context -> {
-            if (this.actionsToggle.area.w > 0)
-            {
-                int dx = this.actionsToggle.area.x - 5;
-
-                context.batcher.box(dx, this.iconBar.area.y + 3, dx + 1, this.iconBar.area.ey() - 3, Colors.A50 | Colors.WHITE);
-            }
-        }));
-
-        /* Smaller left margin pulls the toggle a few px left so it sits inside the
-         * label column instead of poking into the keyframe ruler. */
-        this.iconBar.add(this.actionsToggle.marginLeft(3));
+        /* Action-editor toggle pinned to the bottom of the vertical category bar
+         * (separate mode, not another keyframe tab) — like bbs-fs 2.3.1+. */
+        this.add(this.actionsToggle);
+        this.layoutActionsToggle();
 
         this.setCategory(ReplayCategory.PLAYER);
 
@@ -818,14 +802,13 @@ public class UIReplaysEditor extends UIElement {
             )
                     .target(this.filmPanel.editArea)
                     .editPanelTopOffset(this.filmPanel::getEditPanelTopOffsetPx);
-            this.keyframeEditor.relative(this).x(0).y(0).w(1F).h(1F);
+            this.keyframeEditor.relative(this).x(CATEGORY_BAR_WIDTH).y(0).w(1F, -CATEGORY_BAR_WIDTH).h(1F);
             this.keyframeEditor.setUndoId("replay_keyframe_editor");
             this.keyframeEditor.setTimelineVisible(this.timelineVisible);
             this.keyframeEditor.setPropertiesVisible(this.propertiesVisible);
 
-            /* Update iconBar width to match label width */
-            int labelWidth = this.keyframeEditor.view.getLabelWidth();
-            this.iconBar.relative(this).x(0).y(0).w(labelWidth).h(20);
+            /* Vertical category bar is fixed-width; pin the action toggle to its bottom. */
+            this.layoutActionsToggle();
 
             /* Reset */
             if (lastEditor != null) {
@@ -1182,13 +1165,12 @@ public class UIReplaysEditor extends UIElement {
         )
                 .target(this.filmPanel.editArea)
                 .editPanelTopOffset(this.filmPanel::getEditPanelTopOffsetPx);
-        this.keyframeEditor.relative(this).x(0).y(0).w(1F).h(1F);
+        this.keyframeEditor.relative(this).x(CATEGORY_BAR_WIDTH).y(0).w(1F, -CATEGORY_BAR_WIDTH).h(1F);
         this.keyframeEditor.setUndoId("replay_group_keyframe_editor");
         this.keyframeEditor.setTimelineVisible(this.timelineVisible);
         this.keyframeEditor.setPropertiesVisible(this.propertiesVisible);
 
-        int labelWidth = this.keyframeEditor.view.getLabelWidth();
-        this.iconBar.relative(this).x(0).y(0).w(labelWidth).h(20);
+        this.layoutActionsToggle();
 
         if (lastEditor != null) {
             this.keyframeEditor.view.copyViewport(lastEditor);
@@ -1495,7 +1477,7 @@ public class UIReplaysEditor extends UIElement {
     public void attachActionTimeline(UIClipsPanel actionTimeline)
     {
         this.actionTimeline = actionTimeline;
-        actionTimeline.relative(this).x(0).y(0).w(1F).h(1F);
+        actionTimeline.relative(this).x(CATEGORY_BAR_WIDTH).y(0).w(1F, -CATEGORY_BAR_WIDTH).h(1F);
         this.add(actionTimeline);
         this.bringBarToFront();
         this.updateTimelineModeVisibility();
@@ -1543,10 +1525,27 @@ public class UIReplaysEditor extends UIElement {
         }
 
         this.add(this.iconBar);
+
+        /* Keep the bottom-pinned action toggle on top of the bar background. */
+        if (this.actionsToggle != null)
+        {
+            if (this.actionsToggle.getParent() != null)
+            {
+                this.actionsToggle.removeFromParent();
+            }
+
+            this.add(this.actionsToggle);
+            this.layoutActionsToggle();
+        }
     }
 
     private void layoutActionsToggle()
-    {}
+    {
+        if (this.actionsToggle != null)
+        {
+            this.actionsToggle.relative(this).x(0).y(1F, -20).wh(CATEGORY_BAR_WIDTH, 20);
+        }
+    }
 
     public void pickForm(Form form, String bone) {
         UIReplaysEditorUtils.pickForm(this.keyframeEditor, this.filmPanel, form, bone);
@@ -1934,8 +1933,7 @@ public class UIReplaysEditor extends UIElement {
 
         /* Update iconBar width when resizing */
         if (this.keyframeEditor != null) {
-            int labelWidth = this.keyframeEditor.view.getLabelWidth();
-            this.iconBar.relative(this).x(0).y(0).w(labelWidth).h(20);
+            this.layoutActionsToggle();
         }
     }
 
