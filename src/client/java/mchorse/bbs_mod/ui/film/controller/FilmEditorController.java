@@ -142,9 +142,11 @@ public class FilmEditorController extends BaseFilmController
     {
         super.render(context);
 
-        int ticks = this.getTick() + (this.controller.panel.getRunner().isRunning() ? 1 : 0);
-
-        ReplayItemPreviewRenderer.render(this.film, ticks, context);
+        /* Use the exact integer playback tick; per-frame smoothness comes
+         * from partial-tick interpolation inside the preview renderer. The
+         * previous "+1 while running" look-ahead made the falling item jump
+         * a whole tick at a time, which looked stuttery. */
+        ReplayItemPreviewRenderer.render(this.film, this.getTick(), context);
     }
 
     @Override

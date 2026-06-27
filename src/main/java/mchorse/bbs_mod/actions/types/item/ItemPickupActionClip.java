@@ -6,15 +6,9 @@ import mchorse.bbs_mod.film.replays.Replay;
 import mchorse.bbs_mod.settings.values.numeric.ValueBoolean;
 import mchorse.bbs_mod.settings.values.numeric.ValueDouble;
 import mchorse.bbs_mod.utils.clips.Clip;
-import net.minecraft.entity.Entity;
 import net.minecraft.entity.ItemEntity;
 import net.minecraft.entity.LivingEntity;
-import net.minecraft.entity.EquipmentSlot;
 import net.minecraft.item.ItemStack;
-import net.minecraft.network.packet.s2c.play.ItemPickupAnimationS2CPacket;
-import net.minecraft.server.network.ServerPlayerEntity;
-import net.minecraft.server.world.ServerWorld;
-import net.minecraft.util.math.Box;
 import net.minecraft.util.math.Vec3d;
 
 import java.util.IdentityHashMap;
@@ -22,8 +16,6 @@ import java.util.Map;
 
 public class ItemPickupActionClip extends ItemActionClip
 {
-    private static final double PICKUP_RADIUS = 1.25D;
-    private static final double PICKUP_RADIUS_SQUARED = PICKUP_RADIUS * PICKUP_RADIUS;
     private static final Map<ItemEntity, PendingPickup> PENDING_PICKUPS = new IdentityHashMap<>();
 
     public final ValueDouble posX = new ValueDouble("x", 0D);
@@ -91,165 +83,21 @@ public class ItemPickupActionClip extends ItemActionClip
     @Override
     public void applyAction(LivingEntity actor, SuperFakePlayer player, Film film, Replay replay, int tick)
     {
-        this.applyPositionRotation(player, replay, tick);
-
-        LivingEntity picker = actor == null ? player : actor;
-        double x = this.relative.get() ? this.posX.get() + picker.getX() : this.posX.get();
-        double y = this.relative.get() ? this.posY.get() + picker.getY() : this.posY.get();
-        double z = this.relative.get() ? this.posZ.get() + picker.getZ() : this.posZ.get();
-        Box box = new Box(
-            x - PICKUP_RADIUS, y - PICKUP_RADIUS, z - PICKUP_RADIUS,
-            x + PICKUP_RADIUS, y + PICKUP_RADIUS, z + PICKUP_RADIUS
-        );
-        ItemEntity item = this.findMatchingItem(player, picker, film, replay, box, x, y, z);
-
-        if (item == null)
-        {
-            return;
-        }
-
-        int pickedUp = this.itemStack.get().isEmpty() ? item.getStack().getCount() : Math.min(this.itemStack.get().getCount(), item.getStack().getCount());
-
-        if (pickedUp <= 0)
-        {
-            return;
-        }
-
-        ItemStack pickedStack = item.getStack().copy();
-
-        pickedStack.setCount(pickedUp);
-
-        int accepted = this.givePickedStack(picker, pickedStack);
-
-        if (accepted <= 0)
-        {
-            return;
-        }
-
-        this.sendPickupAnimation(player.getServerWorld(), item, picker, accepted);
-        this.consumeItem(item, accepted);
+        /* Intentionally a no-op on playback.
+         *
+         * Item pickup is performed live, exactly like vanilla Minecraft:
+         * the first-person / recording player collects items via vanilla
+         * collision, and third-person actors collect them via the
+         * ActorEntity vacuum. The drop clip re-spawns the item on playback,
+         * so the same pickup naturally re-occurs, lands in the HUD/inventory
+         * with the exact dropped count, and renders the vanilla pickup
+         * animation from any camera.
+         *
+         * This clip is still recorded (see ItemEntityMixin) purely as a
+         * timeline marker, so the action editor can preview the pickup and
+         * the hands-on hotbar can reflect it. Re-applying the pickup here
+         * would double up with the live vanilla pickup. */
     }
-
-    private int givePickedStack(LivingEntity picker, ItemStack pickedStack)
-    {
-        if (pickedStack.isEmpty())
-        {
-            return 0;
-        }
-
-        if (picker instanceof ServerPlayerEntity player)
-        {
-            ItemStack remaining = pickedStack.copy();
-            int before = remaining.getCount();
-
-            player.getInventory().insertStack(remaining);
-            player.currentScreenHandler.sendContentUpdates();
-
-            return before - remaining.getCount();
-        }
-
-        ItemStack hand = picker.getEquippedStack(EquipmentSlot.MAINHAND);
-
-        if (hand.isEmpty())
-        {
-            picker.equipStack(EquipmentSlot.MAINHAND, pickedStack.copy());
-
-            return pickedStack.getCount();
-        }
-
-        if (ItemStack.canCombine(hand, pickedStack) && hand.getCount() < hand.getMaxCount())
-        {
-            int accepted = Math.min(pickedStack.getCount(), hand.getMaxCount() - hand.getCount());
-
-            hand.increment(accepted);
-            picker.equipStack(EquipmentSlot.MAINHAND, hand);
-
-            return accepted;
-        }
-
-        return 0;
-    }
-
-    private ItemEntity findMatchingItem(SuperFakePlayer player, LivingEntity picker, Film film, Replay replay, Box box, double x, double y, double z)
-    {
-        ItemStack expected = this.itemStack.get();
-        ItemEntity closest = null;
-        double bestDistance = Double.MAX_VALUE;
-
-        for (Entity entity : player.getWorld().getOtherEntities(player, box, (entity) -> entity instanceof ItemEntity))
-        {
-            ItemEntity item = (ItemEntity) entity;
-
-            if (item.isRemoved() || item.cannotPickup() || !this.matches(expected, item.getStack()) || !this.canPickerReachItem(picker, item))
-            {
-                continue;
-            }
-
-            if (isReplayItem(item) && !isReplayItem(item, film, replay))
-            {
-                continue;
-            }
-
-            if (picker instanceof SuperFakePlayer && !isReplayItem(item, film, replay))
-            {
-                continue;
-            }
-
-            double distance = item.squaredDistanceTo(x, y, z);
-
-            if (distance < bestDistance)
-            {
-                bestDistance = distance;
-                closest = item;
-            }
-        }
-
-        return closest;
-    }
-
-    private boolean canPickerReachItem(LivingEntity picker, ItemEntity item)
-    {
-        if (picker == null || item == null || picker.getWorld() != item.getWorld())
-        {
-            return false;
-        }
-
-        Box pickupBox = picker.getBoundingBox().expand(PICKUP_RADIUS, 0.5D, PICKUP_RADIUS);
-
-        return item.getBoundingBox().intersects(pickupBox) || picker.squaredDistanceTo(item) <= PICKUP_RADIUS_SQUARED;
-    }
-
-    private boolean matches(ItemStack expected, ItemStack actual)
-    {
-        return expected.isEmpty() || ItemStack.canCombine(expected, actual);
-    }
-
-    private void sendPickupAnimation(ServerWorld world, ItemEntity item, LivingEntity picker, int count)
-    {
-        world.getChunkManager().sendToOtherNearbyPlayers(item, new ItemPickupAnimationS2CPacket(item.getId(), picker.getId(), count));
-    }
-
-    private void consumeItem(ItemEntity item, int count)
-    {
-        if (count <= 0)
-        {
-            return;
-        }
-
-        ItemStack stack = item.getStack();
-
-        if (stack.getCount() <= count)
-        {
-            item.discard();
-
-            return;
-        }
-
-        stack.decrement(count);
-        item.setStack(stack);
-    }
-
-    @Override
     protected Clip create()
     {
         return new ItemPickupActionClip();

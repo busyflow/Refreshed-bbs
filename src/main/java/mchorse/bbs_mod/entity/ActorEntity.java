@@ -2,7 +2,6 @@ package mchorse.bbs_mod.entity;
 
 import mchorse.bbs_mod.forms.entities.MCEntity;
 import mchorse.bbs_mod.forms.forms.Form;
-import mchorse.bbs_mod.actions.types.item.ItemActionClip;
 import mchorse.bbs_mod.network.ServerNetwork;
 import mchorse.bbs_mod.utils.pose.Transform;
 import net.minecraft.entity.Entity;
@@ -244,7 +243,9 @@ public class ActorEntity extends LivingEntity implements IEntityFormProvider
             return;
         }
 
-        /* Pickup items */
+        /* Pickup items — plain vanilla vacuum (matches original BBS): any
+         * nearby pickable item is collected with the vanilla pickup
+         * animation. Uses the vanilla pickup reach, expand(1, 0.5, 1). */
         Box box = this.getBoundingBox().expand(1D, 0.5D, 1D);
         List<Entity> list = this.getWorld().getOtherEntities(this, box);
 
@@ -255,7 +256,7 @@ public class ActorEntity extends LivingEntity implements IEntityFormProvider
                 ItemStack itemStack = itemEntity.getStack();
                 int i = itemStack.getCount();
 
-                if (!entity.isRemoved() && !itemEntity.cannotPickup() && !ItemActionClip.isReplayItem(itemEntity))
+                if (!entity.isRemoved() && !itemEntity.cannotPickup())
                 {
                     ((ServerWorld) this.getWorld()).getChunkManager().sendToOtherNearbyPlayers(entity, new ItemPickupAnimationS2CPacket(entity.getId(), this.getId(), i));
                     entity.discard();

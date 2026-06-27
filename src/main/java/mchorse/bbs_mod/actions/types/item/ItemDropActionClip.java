@@ -61,8 +61,14 @@ public class ItemDropActionClip extends ItemActionClip
 
         this.removeDroppedStack(dropper, dropped.copy());
 
-        removeReplayItemsForDrop(player.getServerWorld(), film, replay, this, tick);
-
+        /* Spawn a plain vanilla item entity (matching the original BBS
+         * behaviour): smooth vanilla physics, default pickup delay, and
+         * pickable by the first-person player (vanilla collision) and by
+         * actors (ActorEntity vacuum). No replay-item tagging — tagging
+         * combined with ItemEntityMixin used to cancel vanilla pickup,
+         * which is why first-person playback never picked anything up.
+         * Cleanup of these spawned items between playback runs is handled
+         * by DamageControl via ServerWorldMixin. */
         ItemEntity entity = new ItemEntity(
             player.getServerWorld(),
             x, y, z, dropped,
@@ -70,7 +76,6 @@ public class ItemDropActionClip extends ItemActionClip
         );
 
         entity.setToDefaultPickupDelay();
-        tagReplayItem(entity, film, replay, this, tick);
         player.getWorld().spawnEntity(entity);
     }
 

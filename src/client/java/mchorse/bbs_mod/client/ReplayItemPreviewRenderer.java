@@ -6,12 +6,16 @@ import mchorse.bbs_mod.film.Film;
 import mchorse.bbs_mod.film.replays.Replay;
 import mchorse.bbs_mod.utils.clips.Clip;
 import net.fabricmc.fabric.api.client.rendering.v1.WorldRenderContext;
+import net.minecraft.block.BlockState;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.render.LightmapTextureManager;
 import net.minecraft.entity.ItemEntity;
 import net.minecraft.item.ItemStack;
 import net.minecraft.util.math.BlockPos;
+import net.minecraft.util.math.Direction;
+import net.minecraft.util.math.MathHelper;
 import net.minecraft.util.math.Vec3d;
+import net.minecraft.util.shape.VoxelShape;
 import net.minecraft.world.LightType;
 import net.minecraft.world.World;
 
@@ -230,7 +234,7 @@ public final class ReplayItemPreviewRenderer
 
     private static void renderDrop(World world, WorldRenderContext context, Vec3d camera, PreviewDrop drop)
     {
-        Vec3d position = getPosition(drop);
+        Vec3d position = clampToGround(world, drop.getRenderPosition(context.tickDelta()));
         ItemEntity entity = PREVIEW_ENTITIES.get(drop.clip);
 
         if (entity == null || entity.getWorld() != world)
@@ -266,11 +270,42 @@ public final class ReplayItemPreviewRenderer
         return drop.getPosition();
     }
 
-    private static Vec3d simulateItemPosition(Vec3d position, Vec3d velocity, int age)
+    /**
+     * Rest the previewed item on top of the first solid block beneath it,
+     * so it settles on the ground like a vanilla item instead of sinking
+     * through the floor as the analytical free-fall keeps integrating.
+     */
+    private static Vec3d clampToGround(World world, Vec3d position)
     {
-        int ticks = Math.max(0, Math.min(age, ITEM_DESPAWN_AGE));
+        BlockPos.Mutable pos = new BlockPos.Mutable(
+            MathHelper.floor(position.x),
+            MathHelper.floor(position.y),
+            MathHelper.floor(position.z)
+        );
 
-        if (ticks == 0)
+        while (pos.getY() >= world.getBottomY())
+        {
+            BlockState state = world.getBlockState(pos);
+            VoxelShape shape = state.getCollisionShape(world, pos);
+
+            if (!shape.isEmpty())
+            {
+                double top = pos.getY() + shape.getMax(Direction.Axis.Y);
+
+                return position.y < top ? new Vec3d(position.x, top, position.z) : position;
+            }
+
+            pos.move(0, -1, 0);
+        }
+
+        return position;
+    }
+
+    private static Vec3d simulateItemPosition(Vec3d position, Vec3d velocity, double age)
+    {
+        double ticks = Math.max(0D, Math.min(age, ITEM_DESPAWN_AGE));
+
+        if (ticks <= 0D)
         {
             return position;
         }
@@ -310,6 +345,11 @@ public final class ReplayItemPreviewRenderer
         private Vec3d getPosition()
         {
             return simulateItemPosition(this.position, this.velocity, this.age);
+        }
+
+        private Vec3d getRenderPosition(float tickDelta)
+        {
+            return simulateItemPosition(this.position, this.velocity, this.age + tickDelta);
         }
 
         private Vec3d getPositionAtTick(int tick)
