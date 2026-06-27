@@ -405,6 +405,29 @@ public abstract class BaseFilmController
         boolean useBoneMatrix
     )
     {
+        Matrix4f matrix = getBoneCompositeMatrix(entities, entity, replay, cameraX, cameraY, cameraZ, transition, bonePath, useBoneMatrix);
+
+        return matrix == null ? null : MatrixStackUtils.stripScale(matrix);
+    }
+
+    /**
+     * The same composite as {@link #getGizmoBoneCompositeMatrix} but with the bone's scale kept.
+     * The gizmo drops scale on purpose (a gizmo must not inherit it); world-space transform capture
+     * (e.g. the motion path's bone trajectory) needs the full matrix, so it goes through this
+     * variant instead.
+     */
+    public static Matrix4f getBoneCompositeMatrix(
+        IntObjectMap<IEntity> entities,
+        IEntity entity,
+        Replay replay,
+        double cameraX,
+        double cameraY,
+        double cameraZ,
+        float transition,
+        String bonePath,
+        boolean useBoneMatrix
+    )
+    {
         if (entity == null || entity.getForm() == null || bonePath == null)
         {
             return null;
@@ -452,7 +475,7 @@ public abstract class BaseFilmController
             return null;
         }
 
-        return MatrixStackUtils.stripScale(new Matrix4f(target).mul(bone));
+        return new Matrix4f(target).mul(bone);
     }
 
     private static void renderNameTag(IEntity entity, Text text, MatrixStack matrices, VertexConsumerProvider vertexConsumers, int light)

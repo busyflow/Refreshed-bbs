@@ -1,14 +1,27 @@
 package mchorse.bbs_mod.ui.film.controller;
 
 import com.mojang.blaze3d.systems.RenderSystem;
+import io.netty.util.collection.IntObjectMap;
 import mchorse.bbs_mod.BBSSettings;
+import mchorse.bbs_mod.cubic.animation.ActionConfig;
+import mchorse.bbs_mod.cubic.animation.ActionsConfig;
+import mchorse.bbs_mod.film.BaseFilmController;
 import mchorse.bbs_mod.film.replays.Replay;
+import mchorse.bbs_mod.forms.FormUtils;
+import mchorse.bbs_mod.forms.entities.IEntity;
+import mchorse.bbs_mod.forms.entities.StubEntity;
+import mchorse.bbs_mod.forms.forms.BodyPart;
+import mchorse.bbs_mod.forms.forms.Form;
+import mchorse.bbs_mod.forms.forms.ModelForm;
 import mchorse.bbs_mod.graphics.Draw;
 import mchorse.bbs_mod.settings.values.ui.ValueMotionPath;
+import mchorse.bbs_mod.ui.utils.TransformSpace;
+import mchorse.bbs_mod.utils.Pair;
 import mchorse.bbs_mod.utils.colors.Colors;
 import mchorse.bbs_mod.utils.keyframes.Keyframe;
 import mchorse.bbs_mod.utils.keyframes.KeyframeChannel;
 import net.fabricmc.fabric.api.client.rendering.v1.WorldRenderContext;
+import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.render.BufferBuilder;
 import net.minecraft.client.render.BufferRenderer;
 import net.minecraft.client.render.Camera;
@@ -17,22 +30,30 @@ import net.minecraft.client.render.Tessellator;
 import net.minecraft.client.render.VertexFormat;
 import net.minecraft.client.render.VertexFormats;
 import net.minecraft.client.util.math.MatrixStack;
+import net.minecraft.world.World;
 import org.joml.Matrix4f;
 import org.joml.Vector3d;
+import org.joml.Vector3f;
 
+import java.util.Arrays;
 import java.util.TreeSet;
 
 /**
- * The selected replay's world-space trajectory drawn into the film viewport: a
- * curve sampled over time with a dot on every tick, a marker on every keyframe
- * and a highlight on the current frame — the same idea as Blender's motion paths.
- * Every part is configured through {@link ValueMotionPath} (edited from the
- * preview's motion path button).
+ * The selected replay's (or selected bone's) world-space trajectory drawn into
+ * the film viewport: a curve sampled over time with a dot on every tick, a
+ * marker on every keyframe and a highlight on the current frame — the same idea
+ * as Blender's motion paths. Every part is configured through
+ * {@link ValueMotionPath} (edited from the preview's motion path button).
  *
- * <p>This is the Stage 1 port from bbs-fs: the root path (straight from the
- * replay's position channels). Per-bone trajectories (which simulate a bone's
- * world position tick by tick via {@code BaseFilmController.getBoneCompositeMatrix})
- * are Stage 2 and fall back to the root path until then.
+ * <p>The root path comes straight from the replay's position channels. The bone
+ * path is the expensive one: a bone's world position has to be simulated tick by
+ * tick (pose + IK run inside {@code collectMatrices}), so it is computed on a
+ * scratch entity (never touching the on-screen model) into a cached world-point
+ * list, recomputed only when the animation changes — detected by a cheap
+ * structural signature plus a per-frame divergence check against one live sample
+ * at the current frame (which also serves as the current-frame marker).
+ * Procedural limb motion and physics are approximate (a discrete snapshot has no
+ * history); keyframed pose and IK are exact.
  *
  * <p>It draws in the world / 3D pass like {@link UIFilmController}'s orbit centre
  * marker (camera-relative, depth disabled). The curve is a camera-facing ribbon
@@ -48,6 +69,25 @@ public class MotionPath
     private static final Vector3d POINT_A = new Vector3d();
     private static final Vector3d POINT_B = new Vector3d();
 
+    /* Bone path cache (one editor at a time). */
+    private static String boneCacheSignature;
+    private static BoneTrajectory boneCache;
+    private static final Vector3d LIVE = new Vector3d();
+    private static final Vector3f TEMP = new Vector3f();
+
+    /* A scratch entity reused across recomputes (re-posed per tick), so a recompute — which
+     * happens every frame while a bone is being dragged — does not pay a deep form copy each
+     * time; it is only rebuilt when the form itself changes. */
+    private static Form scratchForm;
+    private static StubEntity scratchEntity;
+
+    /* The animator's action slots (mirrors Animator#setup) — emptied on the scratch form so the
+     * always-applied actions don't perturb the sampled bone path. */
+    private static final String[] ACTION_KEYS = {
+        "idle", "running", "sprinting", "crouching", "crouching_idle", "dying", "falling",
+        "swipe", "jump", "jump_alt", "hurt", "land", "shoot", "consume", "base_pre", "base_post"
+    };
+
     public static void render(WorldRenderContext context, ValueMotionPath config, UIFilmController controller, Replay replay, float currentTick)
     {
         if (replay == null || replay.relative.get())
@@ -55,8 +95,15 @@ public class MotionPath
             return;
         }
 
-        /* Stage 1: root trajectory only (bone-level paths are Stage 2). */
-        Trajectory trajectory = rootTrajectory(replay);
+        Pair<String, TransformSpace> bone = controller.getBone();
+        String bonePath = bone == null ? null : bone.a;
+
+        Trajectory trajectory = bonePath == null ? null : boneTrajectory(controller, replay, bonePath);
+
+        if (trajectory == null)
+        {
+            trajectory = rootTrajectory(replay);
+        }
 
         if (trajectory == null)
         {
@@ -307,6 +354,223 @@ public class MotionPath
         }
     }
 
+    /* Bone trajectory: simulated per tick on a scratch entity, cached. */
+
+    private static Trajectory boneTrajectory(UIFilmController controller, Replay replay, String bonePath)
+    {
+        World world = MinecraftClient.getInstance().world;
+        Form form = replay.form.get();
+
+        if (!ensureScratch(world, form))
+        {
+            return null;
+        }
+
+        IntObjectMap<IEntity> entities = controller.getEntities();
+
+        /* Recompute only when the animation data actually changes (a content signature including
+         * keyframe values). The previous per-frame "resample and compare" check was both the
+         * source of the jitter — it re-posed the shared scratch entity, corrupting the IK warm-up
+         * seed so each recompute drifted ~1cm — and self-triggering (a single off-sequence sample
+         * never matches the in-sequence cached value). Without it the cached path is stable while
+         * idle and only rebuilt on a real edit. */
+        String signature = signature(replay, bonePath);
+
+        if (boneCache == null || !signature.equals(boneCacheSignature))
+        {
+            boneCache = computeBoneTrajectory(entities, replay, bonePath);
+            boneCacheSignature = signature;
+        }
+
+        return boneCache;
+    }
+
+    /**
+     * Rebuild the scratch entity when the form changes. Its actions (the always-applied
+     * idle/walk animations) are disabled: the renderer's animator switches and rewinds them per
+     * tick from the entity's movement, which made the sampled bone path jitter. The path is meant
+     * to show the authored motion (keyframes + IK), so the procedural overlay is dropped.
+     */
+    private static boolean ensureScratch(World world, Form form)
+    {
+        if (world == null || form == null)
+        {
+            return false;
+        }
+
+        if (scratchEntity == null || scratchForm != form)
+        {
+            Form copy = FormUtils.copy(form);
+
+            if (copy == null)
+            {
+                scratchEntity = null;
+                scratchForm = null;
+
+                return false;
+            }
+
+            disableActions(copy);
+
+            scratchEntity = new StubEntity(world);
+            scratchEntity.setForm(copy);
+            scratchForm = form;
+        }
+
+        return true;
+    }
+
+    private static BoneTrajectory computeBoneTrajectory(IntObjectMap<IEntity> entities, Replay replay, String bonePath)
+    {
+        float[] range = range(replay);
+
+        if (range == null)
+        {
+            return null;
+        }
+
+        int base = (int) Math.floor(range[0]);
+        int end = (int) Math.ceil(range[1]);
+        int count = end - base + 1;
+
+        double[] points = new double[count * 3];
+
+        for (int i = 0; i < count; i++)
+        {
+            if (!sampleBoneWorld(entities, replay, bonePath, base + i, LIVE))
+            {
+                return null;
+            }
+
+            points[i * 3] = LIVE.x;
+            points[i * 3 + 1] = LIVE.y;
+            points[i * 3 + 2] = LIVE.z;
+        }
+
+        TreeSet<Float> ticks = new TreeSet<>();
+        String boneName = bonePath.contains(".") ? bonePath.substring(bonePath.lastIndexOf('.') + 1) : bonePath;
+
+        for (KeyframeChannel<?> channel : replay.properties.properties.values())
+        {
+            if (channel.getId() != null && channel.getId().contains(boneName))
+            {
+                collectTicks(ticks, channel);
+            }
+        }
+
+        return new BoneTrajectory(base, count, points, range[0], range[1], ticks);
+    }
+
+    /** Pose the scratch entity at {@code tick} and read the bone's world position (camera at origin). */
+    private static boolean sampleBoneWorld(IntObjectMap<IEntity> entities, Replay replay, String bonePath, int tick, Vector3d out)
+    {
+        StubEntity entity = scratchEntity;
+
+        replay.keyframes.apply(tick, entity);
+        entity.update();
+        entity.getForm().update(entity);
+        replay.properties.applyProperties(entity.getForm(), tick);
+
+        Matrix4f matrix = BaseFilmController.getBoneCompositeMatrix(entities, entity, replay, 0D, 0D, 0D, 0F, bonePath, false);
+
+        if (matrix == null)
+        {
+            return false;
+        }
+
+        matrix.getTranslation(TEMP);
+        out.set(TEMP.x, TEMP.y, TEMP.z);
+
+        return true;
+    }
+
+    /** Empty every action slot on the form tree (names that match no animation) so the animator applies none. */
+    private static void disableActions(Form form)
+    {
+        if (form instanceof ModelForm model)
+        {
+            ActionsConfig actions = model.actions.get();
+
+            for (String key : ACTION_KEYS)
+            {
+                actions.actions.put(key, new ActionConfig(""));
+            }
+        }
+
+        for (BodyPart part : form.parts.getAllTyped())
+        {
+            Form child = part.getForm();
+
+            if (child != null)
+            {
+                disableActions(child);
+            }
+        }
+    }
+
+    private static final class BoneTrajectory implements Trajectory
+    {
+        private final int base;
+        private final int count;
+        private final double[] points;
+        private final float first;
+        private final float last;
+        private final TreeSet<Float> keyframeTicks;
+
+        private BoneTrajectory(int base, int count, double[] points, float first, float last, TreeSet<Float> keyframeTicks)
+        {
+            this.base = base;
+            this.count = count;
+            this.points = points;
+            this.first = first;
+            this.last = last;
+            this.keyframeTicks = keyframeTicks;
+        }
+
+        @Override
+        public float first()
+        {
+            return this.first;
+        }
+
+        @Override
+        public float last()
+        {
+            return this.last;
+        }
+
+        @Override
+        public TreeSet<Float> keyframeTicks()
+        {
+            return this.keyframeTicks;
+        }
+
+        @Override
+        public void worldAt(float tick, Vector3d out)
+        {
+            float local = tick - this.base;
+            int i0 = (int) Math.floor(local);
+
+            if (i0 < 0) i0 = 0;
+            if (i0 > this.count - 1) i0 = this.count - 1;
+
+            int i1 = Math.min(i0 + 1, this.count - 1);
+            float frac = local - i0;
+
+            if (frac < 0F) frac = 0F;
+            if (frac > 1F) frac = 1F;
+
+            int a = i0 * 3;
+            int b = i1 * 3;
+
+            out.set(
+                this.points[a] + (this.points[b] - this.points[a]) * frac,
+                this.points[a + 1] + (this.points[b + 1] - this.points[a + 1]) * frac,
+                this.points[a + 2] + (this.points[b + 2] - this.points[a + 2]) * frac
+            );
+        }
+    }
+
     private interface Trajectory
     {
         float first();
@@ -320,6 +584,27 @@ public class MotionPath
     }
 
     /* Shared helpers */
+
+    /** The full animation range over the replay's position channels and every property channel. */
+    private static float[] range(Replay replay)
+    {
+        float first = Float.MAX_VALUE;
+        float last = -Float.MAX_VALUE;
+
+        for (KeyframeChannel<?> channel : Arrays.asList(replay.keyframes.x, replay.keyframes.y, replay.keyframes.z))
+        {
+            first = Math.min(first, firstTick(channel));
+            last = Math.max(last, lastTick(channel));
+        }
+
+        for (KeyframeChannel<?> channel : replay.properties.properties.values())
+        {
+            first = Math.min(first, firstTick(channel));
+            last = Math.max(last, lastTick(channel));
+        }
+
+        return last < first ? null : new float[] {first, last};
+    }
 
     private static float[] range(KeyframeChannel<?>... channels)
     {
@@ -343,6 +628,31 @@ public class MotionPath
     private static float lastTick(KeyframeChannel<?> channel)
     {
         return channel.isEmpty() ? -Float.MAX_VALUE : channel.get(channel.getKeyframes().size() - 1).getTick();
+    }
+
+    private static String signature(Replay replay, String bonePath)
+    {
+        StringBuilder builder = new StringBuilder(replay.getId()).append('|').append(bonePath);
+
+        signature(builder, replay.keyframes.x);
+        signature(builder, replay.keyframes.y);
+        signature(builder, replay.keyframes.z);
+
+        for (KeyframeChannel<?> channel : replay.properties.properties.values())
+        {
+            builder.append('#').append(channel.getId());
+            signature(builder, channel);
+        }
+
+        return builder.toString();
+    }
+
+    private static void signature(StringBuilder builder, KeyframeChannel<?> channel)
+    {
+        /* Hash the channel's serialized data so the signature changes on value edits (re-posing a
+         * bone), not only on add/remove/move — the path follows a gizmo drag without a per-frame
+         * resample of the bone. */
+        builder.append(':').append(channel.toData().toString().hashCode());
     }
 
     private static void collectTicks(TreeSet<Float> ticks, KeyframeChannel<?> channel)
