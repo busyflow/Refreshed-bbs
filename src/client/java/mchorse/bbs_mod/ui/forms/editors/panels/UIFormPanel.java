@@ -19,7 +19,7 @@ import java.util.Map;
 
 public abstract class UIFormPanel <T extends Form> extends UIElement
 {
-    private static final float DEFAULT_OPTIONS_WIDTH = 0.2F;
+    private static final float DEFAULT_OPTIONS_WIDTH = 0.1F;
 
     /** Corner radius for the options side menu, matching the BBS settings
      *  overlay panel chrome. */
