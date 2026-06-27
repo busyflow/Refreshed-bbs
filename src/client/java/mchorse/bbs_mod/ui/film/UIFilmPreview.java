@@ -23,6 +23,7 @@ import mchorse.bbs_mod.ui.dashboard.panels.UIDashboardPanels;
 import mchorse.bbs_mod.ui.film.controller.UIOrbitCameraContextMenu;
 import mchorse.bbs_mod.ui.film.controller.UIFilmController;
 import mchorse.bbs_mod.ui.film.controller.UIOnionSkinContextMenu;
+import mchorse.bbs_mod.ui.film.controller.UIMotionPathContextMenu;
 import mchorse.bbs_mod.ui.film.utils.UICameraUtils;
 import mchorse.bbs_mod.ui.framework.UIBaseMenu;
 import mchorse.bbs_mod.ui.framework.UIContext;
@@ -77,6 +78,7 @@ public class UIFilmPreview extends UIElement
     private UIElement iconRow;
 
     public UIIcon onionSkin;
+    public UIIcon motionPath;
     public UIIcon plause;
     public UIIcon teleport;
     public UIIcon duplicatorTool;
@@ -145,6 +147,8 @@ public class UIFilmPreview extends UIElement
         /* Preview buttons */
         this.onionSkin = new UIIcon(Icons.ONION_SKIN, (b) -> this.openOnionSkin());
         this.onionSkin.tooltip(UIKeys.FILM_CONTROLLER_ONION_SKIN_TITLE);
+        this.motionPath = new UIIcon(Icons.CURVES, (b) -> this.openMotionPath());
+        this.motionPath.tooltip(UIKeys.FILM_CONTROLLER_MOTION_PATH_TITLE);
         this.plause = new UIIcon(() -> this.panel.isRunning() ? Icons.PAUSE : Icons.PLAY, (b) -> this.panel.togglePlayback());
         this.plause.tooltip(UIKeys.CAMERA_EDITOR_KEYS_EDITOR_PLAUSE);
         this.plause.context((menu) ->
@@ -327,7 +331,7 @@ public class UIFilmPreview extends UIElement
         this.centerLinesMove.tooltip(mchorse.bbs_mod.l10n.keys.IKey.constant("Move center lines (drag in preview)"));
         this.centerLinesMove.context((menu) -> menu.action(Icons.REFRESH, mchorse.bbs_mod.l10n.keys.IKey.constant("Reset axis"), this::resetCenterLines));
 
-        this.iconRow.add(this.onionSkin, this.plause, this.teleport, this.duplicatorTool, this.lassoTool, this.flight, this.gizmoFixedSize, this.control, this.perspective, this.recordReplay, this.recordVideo, this.centerLinesMove);
+        this.iconRow.add(this.onionSkin, this.motionPath, this.plause, this.teleport, this.duplicatorTool, this.lassoTool, this.flight, this.gizmoFixedSize, this.control, this.perspective, this.recordReplay, this.recordVideo, this.centerLinesMove);
         this.add(this.icons);
     }
 
@@ -431,6 +435,11 @@ public class UIFilmPreview extends UIElement
     public void openOnionSkin()
     {
         this.getContext().replaceContextMenu(new UIOnionSkinContextMenu(this.panel, this.panel.getController().getOnionSkin()));
+    }
+
+    public void openMotionPath()
+    {
+        this.getContext().replaceContextMenu(new UIMotionPathContextMenu(this.panel, this.panel.getController().getMotionPath()));
     }
 
     private void renderAudio()
@@ -850,6 +859,7 @@ public class UIFilmPreview extends UIElement
         if (this.panel.getController().isRecording()) UIDashboardPanels.renderHighlight(context.batcher, this.recordReplay.area);
         if (this.panel.recorder.isRecording()) UIDashboardPanels.renderHighlight(context.batcher, this.recordVideo.area);
         if (this.panel.getController().getOnionSkin().enabled.get()) UIDashboardPanels.renderHighlight(context.batcher, this.onionSkin.area);
+        if (this.panel.getController().getMotionPath().enabled.get()) UIDashboardPanels.renderHighlight(context.batcher, this.motionPath.area);
         if (this.duplicatorActive) UIDashboardPanels.renderHighlight(context.batcher, this.duplicatorTool.area);
         if (this.lassoActive) UIDashboardPanels.renderHighlight(context.batcher, this.lassoTool.area);
         if (this.centerLinesMoveActive) UIDashboardPanels.renderHighlight(context.batcher, this.centerLinesMove.area);

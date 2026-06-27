@@ -492,7 +492,11 @@ public class UIReplaysEditor extends UIElement {
                     /* Vertical category bar background spanning the full height (ported from bbs-fs 2.3.1+). */
                     Area area = this.iconBar.area;
 
-                    context.batcher.box(area.x, area.y, area.ex(), area.ey(), UIKeyframes.RULER_COLOR);
+                    /* Paint the bar background only down to the action toggle, so the
+                     * bottom-pinned toggle never gets blacked out by the bar. */
+                    int barBottom = (this.actionsToggle != null && this.actionsToggle.area.h > 0) ? this.actionsToggle.area.y : area.ey();
+
+                    context.batcher.box(area.x, area.y, area.ex(), barBottom, UIKeyframes.RULER_COLOR);
 
                     /* Active tab indicator: accent bar on the LEFT edge of the active icon. */
                     UIIcon activeIcon = this.tabButtons.get(this.category);
@@ -534,8 +538,9 @@ public class UIReplaysEditor extends UIElement {
         this.actionsToggle.tooltip(UIKeys.FILM_OPEN_ACTION_EDITOR, Direction.RIGHT);
 
         /* Action-editor toggle pinned to the bottom of the vertical category bar
-         * (separate mode, not another keyframe tab) — like bbs-fs 2.3.1+. */
-        this.add(this.actionsToggle);
+         * (separate mode, not another keyframe tab) — like bbs-fs 2.3.1+.
+         * It is added on top of the bar via bringBarToFront() below so the bar
+         * background never covers it. */
         this.layoutActionsToggle();
 
         this.setCategory(ReplayCategory.PLAYER);
@@ -556,7 +561,7 @@ public class UIReplaysEditor extends UIElement {
                 .register(Keys.REPLAYS_TAB_5, () -> this.setCategory(ReplayCategory.IK))
                 .category(UIKeys.FILM_REPLAY_TITLE);
 
-        this.add(this.iconBar);
+        this.bringBarToFront();
         this.markContainer();
     }
 
