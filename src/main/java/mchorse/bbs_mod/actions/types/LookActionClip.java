@@ -61,10 +61,17 @@ public class LookActionClip extends ActionClip
      * the target has no live entity (e.g. disabled). Client render thread
      * only, so a plain static is safe. */
     public static IntObjectMap<IEntity> liveEntities;
+    private static int liveGlobalTick;
 
     public static void setLiveEntities(IntObjectMap<IEntity> entities)
     {
         liveEntities = entities;
+    }
+
+    public static void setContext(IntObjectMap<IEntity> entities, int globalTick)
+    {
+        liveEntities = entities;
+        liveGlobalTick = globalTick;
     }
 
     @SuppressWarnings("unchecked")
@@ -146,9 +153,12 @@ public class LookActionClip extends ActionClip
          * when available, else the vanilla 1.62 fallback. */
         double eyeSelf = entity.getEyeHeight();
 
-        /* Resolve the target's LIVE entity (keyed by replay index) so we
-         * track where it is actually rendered this tick, not the raw
-         * position keyframes. */
+        /* Resolve the target's eye height from the live entity when possible,
+         * but sample its position from keyframes using the film's global tick.
+         * Reading live current/prev positions here is order-dependent: if the
+         * target replay is updated later in the entity loop, a look clip can
+         * see yesterday's target for one frame. Keyframe sampling is stable
+         * for every source/target order and removes that split-second pop. */
         IEntity targetEntity = liveEntities == null ? null : liveEntities.get(targetIndex);
 
         double eyeTarget = targetEntity != null ? targetEntity.getEyeHeight() : 1.62D;
@@ -157,18 +167,11 @@ public class LookActionClip extends ActionClip
          * position toward the target's current position. */
         double tx, ty, tz;
 
-        if (targetEntity != null)
-        {
-            tx = targetEntity.getX();
-            ty = targetEntity.getY();
-            tz = targetEntity.getZ();
-        }
-        else
-        {
-            tx = target.keyframes.x.interpolate(tick);
-            ty = target.keyframes.y.interpolate(tick);
-            tz = target.keyframes.z.interpolate(tick);
-        }
+        int targetTick = target.getTick(liveGlobalTick);
+
+        tx = target.keyframes.x.interpolate(targetTick);
+        ty = target.keyframes.y.interpolate(targetTick);
+        tz = target.keyframes.z.interpolate(targetTick);
 
         double ax = entity.getX();
         double ay = entity.getY();
@@ -202,18 +205,11 @@ public class LookActionClip extends ActionClip
 
         double prevTx, prevTy, prevTz;
 
-        if (targetEntity != null)
-        {
-            prevTx = targetEntity.getPrevX();
-            prevTy = targetEntity.getPrevY();
-            prevTz = targetEntity.getPrevZ();
-        }
-        else
-        {
-            prevTx = target.keyframes.x.interpolate(tick - 1);
-            prevTy = target.keyframes.y.interpolate(tick - 1);
-            prevTz = target.keyframes.z.interpolate(tick - 1);
-        }
+        int prevTargetTick = target.getTick(liveGlobalTick - 1);
+
+        prevTx = target.keyframes.x.interpolate(prevTargetTick);
+        prevTy = target.keyframes.y.interpolate(prevTargetTick);
+        prevTz = target.keyframes.z.interpolate(prevTargetTick);
 
         double prevAx = entity.getPrevX();
         double prevAy = entity.getPrevY();

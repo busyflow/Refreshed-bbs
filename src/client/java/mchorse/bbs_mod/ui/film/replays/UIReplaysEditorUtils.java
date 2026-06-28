@@ -455,6 +455,10 @@ public class UIReplaysEditorUtils
             transform,
             panel.replayEditor.getContext() == null ? 0F : panel.replayEditor.getContext().getTransition()
         ));
+
+        boolean pose = panel.replayEditor.keyframeEditor.editor instanceof UIPoseKeyframeFactory;
+
+        transform.worldTransform(pose ? new FilmBoneWorldProvider(panel) : null);
     }
 
     /**

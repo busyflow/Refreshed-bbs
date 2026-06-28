@@ -216,7 +216,7 @@ public class UIFormCategory extends UIElement
                 /* Start a drag-and-drop for this form. The list owns the
                  * drag state because the drop target may live in a different
                  * category — only the list can hit-test across them. */
-                if (this.list != null && context.mouseButton == 0)
+                if (this.list != null && context.mouseButton == 0 && this.category instanceof UserFormCategory && this.search.isEmpty())
                 {
                     this.list.startFormDrag(this, form, i, context.mouseX, context.mouseY);
                 }

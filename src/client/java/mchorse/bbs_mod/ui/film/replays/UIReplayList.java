@@ -3432,9 +3432,15 @@ public class UIReplayList extends UIList<ReplayListEntry>
 
             boolean collapsed = this.collapsedCategories.contains(Replay.normalizeCategory(element.folderName));
 
-            context.batcher.icon(collapsed ? Icons.ARROW_RIGHT : Icons.ARROW_DOWN, x, y);
+            /* Larger, vertically-centred, full-white expand caret so group rows read clearly
+             * (the stock 16px glyph pinned to the row top was easy to miss). */
+            Icon arrow = collapsed ? Icons.ARROW_RIGHT : Icons.ARROW_DOWN;
+            float arrowSize = 16F * 1.4F;
+            float arrowY = y + (this.scroll.scrollItemSize - arrowSize) / 2F;
 
-            super.renderElementPart(context, element, i, x + 12, y, hover, selected);
+            context.batcher.iconScaled(arrow, Colors.WHITE, x, arrowY, arrowSize, arrowSize);
+
+            super.renderElementPart(context, element, i, x + 16, y, hover, selected);
 
             return;
         }

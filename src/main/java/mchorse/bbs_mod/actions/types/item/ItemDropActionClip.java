@@ -59,7 +59,7 @@ public class ItemDropActionClip extends ItemActionClip
         double z = this.relative.get() ? this.posZ.get() + dropper.getPos().z : this.posZ.get();
         ItemStack dropped = this.itemStack.get().copy();
 
-        this.removeDroppedStack(dropper, dropped.copy());
+        this.removeDroppedStack(dropper, dropped.copy(), replay, tick);
 
         /* Spawn a plain vanilla item entity (matching the original BBS
          * behaviour): smooth vanilla physics, default pickup delay, and
@@ -79,7 +79,7 @@ public class ItemDropActionClip extends ItemActionClip
         player.getWorld().spawnEntity(entity);
     }
 
-    private void removeDroppedStack(LivingEntity dropper, ItemStack dropped)
+    private void removeDroppedStack(LivingEntity dropper, ItemStack dropped, Replay replay, int tick)
     {
         if (dropped.isEmpty())
         {
@@ -88,17 +88,19 @@ public class ItemDropActionClip extends ItemActionClip
 
         if (dropper instanceof ServerPlayerEntity player)
         {
-            for (int i = 0; i < player.getInventory().size() && !dropped.isEmpty(); i++)
+            int slot = replay == null || replay.keyframes.selectedSlot.isEmpty()
+                ? player.getInventory().selectedSlot
+                : Math.max(0, Math.min(8, replay.keyframes.selectedSlot.interpolate(tick)));
+            ItemStack stack = this.hand.get()
+                ? player.getInventory().getStack(slot)
+                : player.getOffHandStack();
+
+            if (ItemStack.canCombine(stack, dropped))
             {
-                ItemStack stack = player.getInventory().getStack(i);
+                int removed = Math.min(stack.getCount(), dropped.getCount());
 
-                if (ItemStack.canCombine(stack, dropped))
-                {
-                    int removed = Math.min(stack.getCount(), dropped.getCount());
-
-                    stack.decrement(removed);
-                    dropped.decrement(removed);
-                }
+                stack.decrement(removed);
+                dropped.decrement(removed);
             }
 
             player.currentScreenHandler.sendContentUpdates();

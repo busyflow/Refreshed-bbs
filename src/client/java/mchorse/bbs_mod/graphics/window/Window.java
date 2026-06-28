@@ -10,6 +10,8 @@ import net.minecraft.client.util.InputUtil;
 import org.lwjgl.glfw.GLFW;
 import org.lwjgl.system.MemoryUtil;
 
+import java.awt.Toolkit;
+import java.awt.datatransfer.DataFlavor;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.util.HashMap;
@@ -78,9 +80,19 @@ public class Window
     {
         try
         {
-            String string = GLFW.glfwGetClipboardString(getWindow());
+            java.awt.datatransfer.Clipboard clipboard = Toolkit.getDefaultToolkit().getSystemClipboard();
 
-            return string == null ? "" : string;
+            if (!clipboard.isDataFlavorAvailable(DataFlavor.stringFlavor))
+            {
+                return "";
+            }
+
+            if (clipboard.isDataFlavorAvailable(DataFlavor.stringFlavor))
+            {
+                Object data = clipboard.getData(DataFlavor.stringFlavor);
+
+                return data instanceof String ? (String) data : "";
+            }
         }
         catch (Exception e)
         {}

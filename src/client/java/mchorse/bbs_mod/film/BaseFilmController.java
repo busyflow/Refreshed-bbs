@@ -3,6 +3,7 @@ package mchorse.bbs_mod.film;
 import com.mojang.blaze3d.systems.RenderSystem;
 import io.netty.util.collection.IntObjectHashMap;
 import io.netty.util.collection.IntObjectMap;
+import mchorse.bbs_mod.client.BBSRendering;
 import mchorse.bbs_mod.client.renderer.ModelBlockEntityRenderer;
 import mchorse.bbs_mod.entity.ActorEntity;
 import mchorse.bbs_mod.film.replays.PerLimbService;
@@ -20,6 +21,7 @@ import mchorse.bbs_mod.forms.forms.ModelForm;
 import mchorse.bbs_mod.forms.forms.utils.Anchor;
 import mchorse.bbs_mod.forms.renderers.FormRenderType;
 import mchorse.bbs_mod.forms.renderers.FormRenderingContext;
+import mchorse.bbs_mod.forms.renderers.FormRenderer;
 import mchorse.bbs_mod.forms.renderers.utils.MatrixCache;
 import mchorse.bbs_mod.forms.renderers.utils.MatrixCacheEntry;
 import mchorse.bbs_mod.mixin.LimbAnimatorAccessor;
@@ -207,10 +209,29 @@ public abstract class BaseFilmController
 
         if (!relative && context.map == null && opacity > 0F && context.shadowRadius > 0F)
         {
-            stack.push();
-            stack.translate(position.x - cx, position.y - cy, position.z - cz);
+            double shadowX = position.x;
+            double shadowY = position.y;
+            double shadowZ = position.z;
+            FormRenderer renderer = FormUtilsClient.getRenderer(FormUtils.getRoot(form));
 
-            ModelBlockEntityRenderer.renderShadow(context.consumers, stack, transition, position.x, position.y, position.z, 0F, 0F, 0F, context.shadowRadius, opacity);
+            if (renderer != null && !BBSRendering.isIrisShadowPass())
+            {
+                Vector3f displacement = renderer.getShadowDisplacement(entity, transition);
+
+                if (displacement != null)
+                {
+                    target.transformDirection(displacement);
+
+                    shadowX += displacement.x;
+                    shadowY += displacement.y;
+                    shadowZ += displacement.z;
+                }
+            }
+
+            stack.push();
+            stack.translate(shadowX - cx, shadowY - cy, shadowZ - cz);
+
+            ModelBlockEntityRenderer.renderShadow(context.consumers, stack, transition, shadowX, shadowY, shadowZ, 0F, 0F, 0F, context.shadowRadius, opacity);
 
             stack.pop();
         }
@@ -574,6 +595,8 @@ public abstract class BaseFilmController
 
     protected void updateEntities(int ticks)
     {
+        mchorse.bbs_mod.actions.types.LookActionClip.setContext(this.entities, ticks);
+
         for (Map.Entry<Integer, IEntity> entry : this.entities.entrySet())
         {
             int i = entry.getKey();
@@ -588,10 +611,10 @@ public abstract class BaseFilmController
 
             if (replay != null)
             {
-                ticks = replay.getTick(ticks);
+                int replayTick = replay.getTick(ticks);
 
-                this.updateEntityAndForm(entity, ticks);
-                this.applyReplay(replay, ticks, entity);
+                this.updateEntityAndForm(entity, replayTick);
+                this.applyReplay(replay, replayTick, entity);
 
                 Map<String, Integer> actors = this.getActors();
                 boolean spawnedNearActor = false;
@@ -607,32 +630,32 @@ public abstract class BaseFilmController
                         if (anEntity instanceof ActorEntity actor)
                         {
                             /* Force synchronize entity angles */
-                            actor.setYaw(replay.keyframes.yaw.interpolate(ticks).floatValue());
-                            actor.setHeadYaw(replay.keyframes.headYaw.interpolate(ticks).floatValue());
-                            actor.setBodyYaw(replay.keyframes.bodyYaw.interpolate(ticks).floatValue());
-                            actor.setPitch(replay.keyframes.pitch.interpolate(ticks).floatValue());
+                            actor.setYaw(replay.keyframes.yaw.interpolate(replayTick).floatValue());
+                            actor.setHeadYaw(replay.keyframes.headYaw.interpolate(replayTick).floatValue());
+                            actor.setBodyYaw(replay.keyframes.bodyYaw.interpolate(replayTick).floatValue());
+                            actor.setPitch(replay.keyframes.pitch.interpolate(replayTick).floatValue());
                             /* Use the actor's persistent MCEntity wrapper instead of
                              * allocating a fresh one each tick — keeps the wrapper's
                              * cached state (lastVelocity, prevPrevBodyYaw, prevExtraVariables)
                              * coherent with the same wrapper used by ActorEntityRenderer
                              * and ActorEntity.tick, and avoids per-tick GC pressure. */
-                            replay.applyClientActions(ticks, actor.getEntity(), this.film);
+                            replay.applyClientActions(replayTick, actor.getEntity(), this.film);
 
-                            this.spawnSprintParticles(replay, ticks, anEntity);
+                            this.spawnSprintParticles(replay, replayTick, anEntity);
                             spawnedNearActor = true;
                         }
                         else if (anEntity instanceof PlayerEntity player)
                         {
-                            double x = replay.keyframes.x.interpolate(ticks);
-                            double y = replay.keyframes.y.interpolate(ticks);
-                            double z = replay.keyframes.z.interpolate(ticks);
-                            double prevX = replay.keyframes.x.interpolate(ticks - 1);
-                            double prevY = replay.keyframes.y.interpolate(ticks - 1);
-                            double prevZ = replay.keyframes.z.interpolate(ticks - 1);
+                            double x = replay.keyframes.x.interpolate(replayTick);
+                            double y = replay.keyframes.y.interpolate(replayTick);
+                            double z = replay.keyframes.z.interpolate(replayTick);
+                            double prevX = replay.keyframes.x.interpolate(replayTick - 1);
+                            double prevY = replay.keyframes.y.interpolate(replayTick - 1);
+                            double prevZ = replay.keyframes.z.interpolate(replayTick - 1);
 
                             player.setVelocity(x - prevX, y - prevY, z - prevZ);
 
-                            this.spawnSprintParticles(replay, ticks, player);
+                            this.spawnSprintParticles(replay, replayTick, player);
                             spawnedNearActor = true;
                         }
                     }
@@ -647,7 +670,7 @@ public abstract class BaseFilmController
                     Form form = replay.form.get();
                     double width = form != null ? form.hitboxWidth.get() : 0.6D;
 
-                    this.spawnSprintParticles(replay, ticks, world, width);
+                    this.spawnSprintParticles(replay, replayTick, world, width);
                 }
             }
         }
@@ -671,7 +694,7 @@ public abstract class BaseFilmController
 
             if (replay != null)
             {
-                ticks = replay.getTick(ticks);
+                int replayTick = replay.getTick(ticks);
 
                 Map<String, Integer> actors = this.getActors();
 
@@ -685,10 +708,10 @@ public abstract class BaseFilmController
 
                         if (anEntity instanceof PlayerEntity player)
                         {
-                            double x = replay.keyframes.x.interpolate(ticks);
-                            double y = replay.keyframes.y.interpolate(ticks);
-                            double z = replay.keyframes.z.interpolate(ticks);
-                            boolean sneaking = replay.keyframes.sneaking.interpolate(ticks) > 0;
+                            double x = replay.keyframes.x.interpolate(replayTick);
+                            double y = replay.keyframes.y.interpolate(replayTick);
+                            double z = replay.keyframes.z.interpolate(replayTick);
+                            boolean sneaking = replay.keyframes.sneaking.interpolate(replayTick) > 0;
 
                             Vec3d pos = player.getPos();
 
@@ -696,7 +719,7 @@ public abstract class BaseFilmController
                             player.setPosition(x, y, z);
 
                             player.setSneaking(sneaking);
-                            player.setOnGround(replay.keyframes.grounded.interpolate(ticks) > 0);
+                            player.setOnGround(replay.keyframes.grounded.interpolate(replayTick) > 0);
 
                             if (player instanceof ClientPlayerEntityAccessor accessor)
                             {
@@ -708,7 +731,7 @@ public abstract class BaseFilmController
                                 playerEntity.input.sneaking = sneaking;
                             }
 
-                            player.fallDistance = replay.keyframes.fall.interpolate(ticks).floatValue();
+                            player.fallDistance = replay.keyframes.fall.interpolate(replayTick).floatValue();
                         }
                     }
                 }

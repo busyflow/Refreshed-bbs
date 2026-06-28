@@ -112,6 +112,7 @@ public class UIReplaysEditor extends UIElement {
     private UIClipsPanel actionTimeline;
     private UIIcon actionsToggle;
     private boolean actionsMode;
+    private boolean refreshChannelsOnVisible;
 
     /* Clips */
     private UIFilmPanel filmPanel;
@@ -492,11 +493,9 @@ public class UIReplaysEditor extends UIElement {
                     /* Vertical category bar background spanning the full height (ported from bbs-fs 2.3.1+). */
                     Area area = this.iconBar.area;
 
-                    /* Paint the bar background only down to the action toggle, so the
-                     * bottom-pinned toggle never gets blacked out by the bar. */
-                    int barBottom = (this.actionsToggle != null && this.actionsToggle.area.h > 0) ? this.actionsToggle.area.y : area.ey();
-
-                    context.batcher.box(area.x, area.y, area.ex(), barBottom, UIKeyframes.RULER_COLOR);
+                    /* Paint the full bar height (including behind the bottom-pinned action toggle) so the
+                     * toggle sits on the same continuous bar as the category icons, with no distinct box. */
+                    context.batcher.box(area.x, area.y, area.ex(), area.ey(), UIKeyframes.RULER_COLOR);
 
                     /* Active tab indicator: accent bar on the LEFT edge of the active icon. */
                     UIIcon activeIcon = this.tabButtons.get(this.category);
@@ -507,13 +506,6 @@ public class UIReplaysEditor extends UIElement {
 
                         context.batcher.box(iconArea.x, iconArea.y, iconArea.x + 2, iconArea.ey(), Colors.A100 | color);
                         context.batcher.box(iconArea.x + 2, iconArea.y, iconArea.ex(), iconArea.ey(), Colors.A75 | color);
-                    }
-
-                    /* Horizontal divider just above the action-editor toggle pinned at the bottom. */
-                    if (this.actionsToggle != null && this.actionsToggle.area.h > 0) {
-                        int dy = this.actionsToggle.area.y - 3;
-
-                        context.batcher.box(area.x + 3, dy, area.ex() - 3, dy + 1, Colors.A50 | Colors.WHITE);
                     }
                 })
         );
@@ -568,6 +560,37 @@ public class UIReplaysEditor extends UIElement {
     private void setCategory(ReplayCategory c) {
         this.category = c;
         this.updateChannelsList();
+    }
+
+    @Override
+    public void setVisible(boolean visible) {
+        boolean wasVisible = this.isVisible();
+
+        super.setVisible(visible);
+
+        /* Returning to the replay editor (e.g. after toggling to the camera editor with `) must
+         * rebuild the dope sheet — otherwise the keyframe panel comes back blank (no tracks / names)
+         * until a category tab is re-clicked. Only on an actual hidden->visible transition. */
+        if (visible && !wasVisible) {
+            this.refreshChannelsOnVisible = true;
+        }
+    }
+
+    public void refreshVisibleEditorState()
+    {
+        if (!this.isVisible())
+        {
+            return;
+        }
+
+        if (this.refreshChannelsOnVisible)
+        {
+            this.refreshChannelsOnVisible = false;
+            this.updateChannelsList();
+        }
+
+        this.updateTimelineModeVisibility();
+        this.resize();
     }
 
     /**
@@ -679,6 +702,13 @@ public class UIReplaysEditor extends UIElement {
             if (this.replaysList.grid != null) {
                 this.replaysList.grid.scrollToReplay(replay);
             }
+
+            /* Scene-collection outliner is a third independent view (also a
+             * UIReplayList). Without syncing it, alt-picking a replay from the
+             * 3D scene wouldn't move the highlight while the scene view is open. */
+            if (this.replaysList.scene != null) {
+                this.replaysList.scene.scrollToReplay(replay);
+            }
         }
     }
 
@@ -748,11 +778,20 @@ public class UIReplaysEditor extends UIElement {
         Map<UIKeyframeSheet, Integer> poseTabDepths = new HashMap<>();
         boolean tabsEnabled = BBSSettings.editorReplayTabs.get();
 
-        this.collectCuratedSheets(sheets, tabsEnabled);
-        this.collectFirstPersonSheets(sheets, tabsEnabled);
-        this.collectWalkSheet(sheets, tabsEnabled);
-        this.collectFormPropertySheets(sheets, tabsEnabled, poseTabs, poseTabDepths);
-        this.collectIKSheets(sheets, tabsEnabled);
+        try {
+            this.collectCuratedSheets(sheets, tabsEnabled);
+            this.collectFirstPersonSheets(sheets, tabsEnabled);
+            this.collectWalkSheet(sheets, tabsEnabled);
+            this.collectFormPropertySheets(sheets, tabsEnabled, poseTabs, poseTabDepths);
+            this.collectIKSheets(sheets, tabsEnabled);
+        } catch (Exception e) {
+            sheets.clear();
+            poseTabs.clear();
+            poseTabDepths.clear();
+
+            this.collectCuratedSheets(sheets, false);
+            this.collectWalkSheet(sheets, false);
+        }
 
         this.keys.clear();
 
@@ -801,7 +840,7 @@ public class UIReplaysEditor extends UIElement {
             sheet.siblingResolver((s) -> this.collectSiblingsFor(s, this.collectMirrorTargets()));
         }
 
-        if (!sheets.isEmpty()) {
+        if (this.replay != null) {
             this.keyframeEditor = new UIKeyframeEditor(consumer
                     -> new UIFilmKeyframes(this.filmPanel.cameraEditor, consumer).absolute()
             )
@@ -809,8 +848,8 @@ public class UIReplaysEditor extends UIElement {
                     .editPanelTopOffset(this.filmPanel::getEditPanelTopOffsetPx);
             this.keyframeEditor.relative(this).x(CATEGORY_BAR_WIDTH).y(0).w(1F, -CATEGORY_BAR_WIDTH).h(1F);
             this.keyframeEditor.setUndoId("replay_keyframe_editor");
-            this.keyframeEditor.setTimelineVisible(this.timelineVisible);
-            this.keyframeEditor.setPropertiesVisible(this.propertiesVisible);
+            this.keyframeEditor.setTimelineVisible(this.timelineVisible && !this.actionsMode);
+            this.keyframeEditor.setPropertiesVisible(this.propertiesVisible && !this.actionsMode);
 
             /* Vertical category bar is fixed-width; pin the action toggle to its bottom. */
             this.layoutActionsToggle();
@@ -935,14 +974,14 @@ public class UIReplaysEditor extends UIElement {
             this.keyframeEditor.view.getDopeSheet().configurePoseTabs(poseTabs, poseTabDepths, expandedPoseIds);
 
             this.add(this.keyframeEditor);
-            /* Icon bar on top so it overlays the track names column (left labelWidth pixels) */
-            if (this.iconBar.getParent() != null) {
-                this.iconBar.removeFromParent();
-            }
-            this.add(this.iconBar);
+            /* Icon bar AND the action toggle on top so they overlay the track-names column, and so
+             * the bottom-pinned toggle stays clickable (otherwise the re-added bar covers it and the
+             * first click lands on the bar/track instead of the toggle). */
+            this.bringBarToFront();
         }
 
         this.resize();
+        this.updateTimelineModeVisibility();
 
         if (this.keyframeEditor != null && lastEditor == null) {
             this.keyframeEditor.view.resetView();
@@ -1172,8 +1211,8 @@ public class UIReplaysEditor extends UIElement {
                 .editPanelTopOffset(this.filmPanel::getEditPanelTopOffsetPx);
         this.keyframeEditor.relative(this).x(CATEGORY_BAR_WIDTH).y(0).w(1F, -CATEGORY_BAR_WIDTH).h(1F);
         this.keyframeEditor.setUndoId("replay_group_keyframe_editor");
-        this.keyframeEditor.setTimelineVisible(this.timelineVisible);
-        this.keyframeEditor.setPropertiesVisible(this.propertiesVisible);
+        this.keyframeEditor.setTimelineVisible(this.timelineVisible && !this.actionsMode);
+        this.keyframeEditor.setPropertiesVisible(this.propertiesVisible && !this.actionsMode);
 
         this.layoutActionsToggle();
 
@@ -1201,6 +1240,7 @@ public class UIReplaysEditor extends UIElement {
         this.add(this.iconBar);
 
         this.resize();
+        this.updateTimelineModeVisibility();
 
         if (lastEditor == null) {
             this.keyframeEditor.view.resetView();
@@ -1259,8 +1299,16 @@ public class UIReplaysEditor extends UIElement {
         Form lastForm = null;
         List<UIKeyframeSheet> formSheets = new ArrayList<>();
 
-        for (String key : FormUtils.collectPropertyPaths(this.replay.form.get())) {
-            KeyframeChannel property = this.replay.properties.getOrCreate(this.replay.form.get(), key);
+        Form rootForm = this.replay.form.get();
+
+        for (String key : FormUtils.collectPropertyPaths(rootForm)) {
+            BaseValueBasic formProperty = FormUtils.getProperty(rootForm, key);
+
+            if (formProperty == null) {
+                continue;
+            }
+
+            KeyframeChannel property = this.replay.properties.getOrCreate(rootForm, key);
             String name = StringUtils.fileName(key);
             boolean isPose = FormUtils.isPoseProperty(name);
 
@@ -1268,8 +1316,11 @@ public class UIReplaysEditor extends UIElement {
                     && (!tabsEnabled
                     || (this.category == ReplayCategory.MODEL && !isPose)
                     || (this.category == ReplayCategory.POSE && isPose))) {
-                BaseValueBasic formProperty = FormUtils.getProperty(this.replay.form.get(), key);
                 Form form = formProperty.getParent() instanceof Form ? (Form) formProperty.getParent() : null;
+
+                if (form == null) {
+                    continue;
+                }
 
                 if (form != lastForm) {
                     if (lastForm != null) {
@@ -1919,17 +1970,16 @@ public class UIReplaysEditor extends UIElement {
             return;
         }
 
-        int color = this.actionsMode
-            ? BBSSettings.primaryColor(Colors.A100)
-            : BBSSettings.raisedSurface();
-
-        if (!this.actionsMode && this.actionsToggle.area.isInside(context.mouseX, context.mouseY))
+        /* Match the category icons: no distinct box/border when idle (the bar shows through). Only
+         * paint a primary fill when actions mode is active, or a subtle tint on hover. */
+        if (this.actionsMode)
         {
-            color = BBSSettings.primaryColor(Colors.A75);
+            this.actionsToggle.area.render(context.batcher, BBSSettings.primaryColor(Colors.A100));
         }
-
-        this.actionsToggle.area.render(context.batcher, color);
-        this.actionsToggle.area.render(context.batcher, BBSSettings.dividerColor(), 1);
+        else if (this.actionsToggle.area.isInside(context.mouseX, context.mouseY))
+        {
+            this.actionsToggle.area.render(context.batcher, BBSSettings.primaryColor(Colors.A50));
+        }
     }
 
     @Override

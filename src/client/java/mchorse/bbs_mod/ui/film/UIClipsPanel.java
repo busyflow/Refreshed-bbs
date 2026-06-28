@@ -51,6 +51,11 @@ public class UIClipsPanel extends UIElement implements IUIClipsDelegate
 
     public void setClips(Clips clips)
     {
+        if (this.panel != null && (clips == null || !clips.get().contains(this.panel.clip)))
+        {
+            this.pickClip(null);
+        }
+
         this.hasClips = clips != null;
         this.clips.setClips(clips);
         this.clips.setVisible(this.hasClips && this.timelineVisible);

@@ -888,6 +888,84 @@ public class ModelFormRenderer extends FormRenderer<ModelForm> implements ITicka
     }
 
     @Override
+    public Vector3f getShadowDisplacement(IEntity entity, float transition)
+    {
+        ModelInstance model = this.getModel();
+
+        if (model == null)
+        {
+            return super.getShadowDisplacement(entity, transition);
+        }
+
+        String anchor = model.getAnchor();
+
+        if (anchor == null || anchor.isEmpty())
+        {
+            return super.getShadowDisplacement(entity, transition);
+        }
+
+        Vector3f current = this.sampleBoneOrigin(entity, transition, anchor, false);
+        Vector3f rest = this.sampleBoneOrigin(entity, transition, anchor, true);
+
+        if (current == null || rest == null)
+        {
+            return super.getShadowDisplacement(entity, transition);
+        }
+
+        return current.sub(rest);
+    }
+
+    private Vector3f sampleBoneOrigin(IEntity entity, float transition, String bone, boolean rest)
+    {
+        ModelInstance model = this.getModel();
+
+        if (model == null)
+        {
+            return null;
+        }
+
+        MatrixStack stack = new MatrixStack();
+
+        stack.push();
+
+        if (rest)
+        {
+            stack.scale(model.scale.x, model.scale.y, model.scale.z);
+        }
+        else
+        {
+            this.applyTransforms(stack, false, transition);
+        }
+
+        model.model.resetPose();
+
+        if (!rest && this.animator != null)
+        {
+            this.animator.applyActions(entity, model, transition);
+            model.model.applyPose(this.getPose());
+        }
+
+        stack.multiply(RotationAxis.POSITIVE_Y.rotation(MathUtils.PI));
+        this.captureMatrices(model);
+
+        Vector3f result = null;
+        MatrixCacheEntry entry = this.bones.get(bone);
+
+        if (entry != null)
+        {
+            stack.push();
+            MatrixStackUtils.multiply(stack, entry.origin());
+            result = stack.peek().getPositionMatrix().getTranslation(new Vector3f());
+            stack.pop();
+        }
+
+        this.bones.clear();
+        stack.pop();
+
+        return result;
+    }
+
+    @Override
     public void tick(IEntity entity)
     {
         this.ensureAnimator(0F);

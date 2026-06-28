@@ -132,6 +132,15 @@ public class ActionManager
 
         play.stopDamage = false;
 
+        /* Keep other replays' command-clip effects (summoned lightning/mobs, blocks, damage and the
+         * resulting knockback) live and persistent during the take, instead of reverting them. */
+        DamageControl damageControl = this.dc.get(entity.getServerWorld());
+
+        if (damageControl != null)
+        {
+            damageControl.recording = true;
+        }
+
         this.recorders.put(entity, new ActionRecorder(film, entity, tick, countdown));
     }
 

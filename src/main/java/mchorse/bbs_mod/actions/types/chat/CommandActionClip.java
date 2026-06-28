@@ -24,9 +24,15 @@ public class CommandActionClip extends ActionClip
         this.applyPositionRotation(player, replay, tick);
 
         String command = this.command.get();
-        ServerCommandSource source = actor == null
+
+        /* Run at op permission (level 4) so op-gated commands like /damage, /summon, /effect work
+         * from a replay's command clip. The actor entity's own command source defaults to level 0,
+         * which silently fails those commands — e.g. another replay's "/damage <me> ..." would do
+         * nothing while recording as a different replay. Keep the actor (when present) as the source
+         * entity so @s / relative coords still resolve from its position. */
+        ServerCommandSource source = (actor == null
             ? player.getCommandSource()
-            : actor.getCommandSource();
+            : actor.getCommandSource()).withLevel(4);
 
         player.getServer().getCommandManager().executeWithPrefix(source, command);
     }

@@ -940,6 +940,11 @@ public class UIFilmPanel extends UIDataDashboardPanel<Film> implements IFlightSu
          * Action clips do not behave like a third main editor page. */
         this.replayEditor.setTimelineVisible(mainActive && replayVisible);
         this.replayEditor.setPropertiesVisible(editAreaActive && replayVisible);
+
+        if (replayVisible)
+        {
+            this.replayEditor.refreshVisibleEditorState();
+        }
     }
 
     private void toggleLayoutLock()

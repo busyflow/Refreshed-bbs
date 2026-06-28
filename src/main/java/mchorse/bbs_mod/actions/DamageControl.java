@@ -21,6 +21,12 @@ public class DamageControl
     public int nested;
     public boolean enable;
 
+    /** When set, this session's captured entities/blocks are NOT reverted on
+     *  {@link #restore()} — used while recording so command-clip effects from other
+     *  replays (summoned lightning/mobs, placed blocks, damage/knockback) actually
+     *  happen and persist instead of being rolled back. */
+    public boolean recording;
+
     public DamageControl(ServerWorld world)
     {
         this.world = world;
@@ -59,6 +65,16 @@ public class DamageControl
 
     public void restore()
     {
+        if (this.recording)
+        {
+            /* Recording session: keep every effect the command clips produced (it's part
+             * of the take), just drop the capture so nothing is reverted. */
+            this.blocks.clear();
+            this.entities.clear();
+
+            return;
+        }
+
         for (BlockCapture block : this.blocks)
         {
             this.world.setBlockState(block.pos, block.lastState, 2);

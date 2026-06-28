@@ -2197,7 +2197,7 @@ public class UIFilmController extends UIElement implements GizmoViewport
 
     private int getHandsOnHotbarY(Area area)
     {
-        return area.ey() - HOTBAR_SLOT_SIZE - 10;
+        return area.y + 10;
     }
 
     private int getHandsOnSelectedSlot(PlayerInventory inventory)

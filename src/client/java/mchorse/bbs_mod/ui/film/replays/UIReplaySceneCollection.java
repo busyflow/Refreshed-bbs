@@ -28,8 +28,8 @@ public class UIReplaySceneCollection extends UIReplayList
     private static final int SCENE_ROW_HEIGHT = 14;
     private static final int INDENT_PER_LEVEL = 12;
     private static final int FOLDER_ICON_X = 2;
-    private static final int EYE_ICON_X_OFFSET = -10;
-    private static final int ICON_SIZE = 8;
+    private static final int EYE_ICON_X_OFFSET = -12;
+    private static final int ICON_SIZE = 11;
     private static final int DRAG_ACTIVATE_DISTANCE = 3;
 
     /** Deferred drag state — row only lifts when the mouse actually moves after a click. */
@@ -65,10 +65,10 @@ public class UIReplaySceneCollection extends UIReplayList
             int iconY = y + (rowH - ICON_SIZE) / 2;
             context.batcher.iconScaled(folderIcon, Colors.WHITE, x + FOLDER_ICON_X, iconY, ICON_SIZE, ICON_SIZE);
 
-            context.batcher.iconScaled(Icons.FOLDER, Colors.WHITE, x + FOLDER_ICON_X + 10, iconY, ICON_SIZE, ICON_SIZE);
+            context.batcher.iconScaled(Icons.FOLDER, Colors.WHITE, x + FOLDER_ICON_X + 14, iconY, ICON_SIZE, ICON_SIZE);
 
             String name = element.folderName;
-            int labelX = x + FOLDER_ICON_X + 22;
+            int labelX = x + FOLDER_ICON_X + 28;
 
             context.batcher.textShadow(name, labelX, textY, hover ? Colors.HIGHLIGHT : Colors.WHITE);
 

@@ -82,6 +82,9 @@ public class UITrackpad extends UIBaseTextbox
     private Area plusOne = new Area();
     private Area minusOne = new Area();
 
+    /** Barely-there hairline tone for the 1px trackpad/textbox outline. */
+    private static final int TRACKPAD_OUTLINE = Colors.setA(Colors.WHITE, 0.03F);
+
     static
     {
         FORMAT = new DecimalFormat("#.###");
@@ -680,7 +683,14 @@ public class UITrackpad extends UIBaseTextbox
         }
         else
         {
-            context.batcher.roundBoxForced(this.area.x, this.area.y, this.area.w, this.area.h, BBSSettings.inputSurface(), BBSSettings.sliderRoundness.get());
+            int roundness = BBSSettings.sliderRoundness.get();
+
+            /* 1px outline in the trackpad's prior light tone, then the unified body fill (the
+             * "middle" / value colour) inset 1px inside it. The +/- side buttons no longer paint a
+             * distinct idle background, so the whole trackpad reads as one colour; the buttons only
+             * light up on hover. */
+            context.batcher.roundBoxForced(this.area.x, this.area.y, this.area.w, this.area.h, TRACKPAD_OUTLINE, roundness);
+            context.batcher.roundBoxForced(this.area.x + 1, this.area.y + 1, this.area.w - 2, this.area.h - 2, BBSSettings.inputSurface(), roundness);
 
             if (dragging)
             {
@@ -701,12 +711,12 @@ public class UITrackpad extends UIBaseTextbox
             if (BBSSettings.enableTrackpadIncrements.get() || this.area.isInside(context))
             {
                 int arrowRadius = BBSSettings.sliderRoundness.get();
-                int plusColor = plus ? 0x22ffffff : 0x0affffff;
-                int minusColor = minus ? 0x22ffffff : 0x0affffff;
+                int plusColor = plus ? 0x22ffffff : 0;
+                int minusColor = minus ? 0x22ffffff : 0;
 
-                /* minusOne is the left button, plusOne the right — round only the OUTER corners so the
-                 * faint button fill follows the rounded trackpad body instead of poking square nubs past
-                 * it. The inner edge stays square so it joins the body seamlessly. */
+                /* minusOne is the left button, plusOne the right — idle buttons paint nothing (they
+                 * show the shared body colour); only the hovered button gets the faint highlight,
+                 * with its OUTER corners rounded to follow the trackpad body. */
                 context.batcher.roundBoxForced(this.minusOne.x, this.minusOne.y, this.minusOne.w, this.minusOne.h, minusColor, arrowRadius, 0, 0, arrowRadius);
                 context.batcher.roundBoxForced(this.plusOne.x, this.plusOne.y, this.plusOne.w, this.plusOne.h, plusColor, 0, arrowRadius, arrowRadius, 0);
 

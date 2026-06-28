@@ -217,6 +217,6 @@ public class Replay extends ValueGroup
 
     public int getTick(int tick)
     {
-        return this.looping.get() > 0 ? tick % this.looping.get() : tick;
+        return this.looping.get() > 0 ? Math.floorMod(tick, this.looping.get()) : tick;
     }
 }

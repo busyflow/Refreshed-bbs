@@ -6,6 +6,7 @@ import mchorse.bbs_mod.forms.FormCategories;
 import mchorse.bbs_mod.forms.FormUtils;
 import mchorse.bbs_mod.forms.FormUtilsClient;
 import mchorse.bbs_mod.forms.categories.FormCategory;
+import mchorse.bbs_mod.forms.categories.UserFormCategory;
 import mchorse.bbs_mod.forms.forms.Form;
 import mchorse.bbs_mod.ui.Keys;
 import mchorse.bbs_mod.ui.UIKeys;
@@ -209,6 +210,13 @@ public class UIFormList extends UIElement
      */
     public void startFormDrag(UIFormCategory source, Form form, int sourceIndex, int mouseX, int mouseY)
     {
+        if (source == null || !(source.category instanceof UserFormCategory))
+        {
+            this.cancelFormDrag();
+
+            return;
+        }
+
         this.dragForm = form;
         this.dragSource = source;
         this.dragSourceIndex = sourceIndex;
@@ -234,9 +242,9 @@ public class UIFormList extends UIElement
         int dx = mouseX - this.dragStartMouseX;
         int dy = mouseY - this.dragStartMouseY;
 
-        /* 4px movement OR a 200ms hold counts as "dragging". This matches
-         * the threshold used elsewhere (e.g. replay list reorder). */
-        if (dx * dx + dy * dy > 16 || System.currentTimeMillis() - this.dragStartTime > 200)
+        /* Treat only real movement as dragging. Holding on a form is still a
+         * click, which keeps entity-form selection from turning into a drop. */
+        if (dx * dx + dy * dy > 16)
         {
             this.dragActive = true;
         }
@@ -368,6 +376,11 @@ public class UIFormList extends UIElement
 
         FormCategory sourceCat = this.dragSource.category;
         FormCategory targetCat = target.category;
+
+        if (!(sourceCat instanceof UserFormCategory))
+        {
+            return;
+        }
 
         if (sourceCat == targetCat)
         {

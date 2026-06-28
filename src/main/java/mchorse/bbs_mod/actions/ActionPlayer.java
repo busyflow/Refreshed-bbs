@@ -1,6 +1,7 @@
 package mchorse.bbs_mod.actions;
 
 import mchorse.bbs_mod.BBSMod;
+import mchorse.bbs_mod.actions.types.DamageActionClip;
 import mchorse.bbs_mod.actions.types.crowd.CrowdUtils;
 import mchorse.bbs_mod.actions.types.item.ItemActionClip;
 import mchorse.bbs_mod.data.types.BaseType;
@@ -265,6 +266,8 @@ public class ActionPlayer
     {
         SuperFakePlayer fakePlayer = SuperFakePlayer.get(this.world);
         List<Replay> list = this.film.replays.getList();
+
+        DamageActionClip.setPlaybackContext(list, this.actors, this.serverPlayer, this.exception);
 
         for (int i = 0; i < list.size(); i++)
         {
