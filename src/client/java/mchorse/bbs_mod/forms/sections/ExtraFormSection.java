@@ -10,6 +10,7 @@ import mchorse.bbs_mod.forms.forms.FramebufferForm;
 import mchorse.bbs_mod.forms.forms.ItemForm;
 import mchorse.bbs_mod.forms.forms.LabelForm;
 import mchorse.bbs_mod.forms.forms.MobForm;
+import mchorse.bbs_mod.forms.forms.ModelForm;
 import mchorse.bbs_mod.forms.forms.TrailForm;
 import mchorse.bbs_mod.forms.forms.VanillaParticleForm;
 import mchorse.bbs_mod.resources.Link;
@@ -50,6 +51,7 @@ public class ExtraFormSection extends FormSection
         ExtrudedForm extruded = new ExtrudedForm();
         BlockForm block = new BlockForm();
         ItemForm item = new ItemForm();
+        ModelForm elytra = new ModelForm();
         VanillaParticleForm vanillaParticle = new VanillaParticleForm();
         TrailForm trail = new TrailForm();
         FramebufferForm framebuffer = new FramebufferForm();
@@ -58,6 +60,7 @@ public class ExtraFormSection extends FormSection
         extruded.texture.set(Link.assets("textures/error.png"));
         block.blockState.set(Blocks.GRASS_BLOCK.getDefaultState());
         item.stack.set(new ItemStack(Items.STICK));
+        elytra.model.set("miscellaneous/elytra");
 
         extra.addForm(anchor);
         extra.addForm(billboard);
@@ -65,6 +68,7 @@ public class ExtraFormSection extends FormSection
         extra.addForm(extruded);
         extra.addForm(block);
         extra.addForm(item);
+        extra.addForm(elytra);
         extra.addForm(vanillaParticle);
         extra.addForm(trail);
         extra.addForm(framebuffer);

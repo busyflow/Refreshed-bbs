@@ -9,6 +9,10 @@ import mchorse.bbs_mod.utils.clips.Clip;
 import net.minecraft.entity.ItemEntity;
 import net.minecraft.entity.LivingEntity;
 import net.minecraft.item.ItemStack;
+import net.minecraft.network.packet.s2c.play.ItemPickupAnimationS2CPacket;
+import net.minecraft.server.network.ServerPlayerEntity;
+import net.minecraft.server.world.ServerWorld;
+import net.minecraft.util.math.Box;
 import net.minecraft.util.math.Vec3d;
 
 import java.util.IdentityHashMap;
@@ -16,6 +20,8 @@ import java.util.Map;
 
 public class ItemPickupActionClip extends ItemActionClip
 {
+    private static final double PICKUP_SEARCH_RADIUS = 1.5D;
+
     private static final Map<ItemEntity, PendingPickup> PENDING_PICKUPS = new IdentityHashMap<>();
 
     public final ValueDouble posX = new ValueDouble("x", 0D);
@@ -83,24 +89,133 @@ public class ItemPickupActionClip extends ItemActionClip
     @Override
     public void applyAction(LivingEntity actor, SuperFakePlayer player, Film film, Replay replay, int tick)
     {
-        /* Intentionally a no-op on playback.
-         *
-         * Item pickup is performed live, exactly like vanilla Minecraft:
-         * the first-person / recording player collects items via vanilla
-         * collision, and third-person actors collect them via the
-         * ActorEntity vacuum. The drop clip re-spawns the item on playback,
-         * so the same pickup naturally re-occurs, lands in the HUD/inventory
-         * with the exact dropped count, and renders the vanilla pickup
-         * animation from any camera.
-         *
-         * This clip is still recorded (see ItemEntityMixin) purely as a
-         * timeline marker, so the action editor can preview the pickup and
-         * the hands-on hotbar can reflect it. Re-applying the pickup here
-         * would double up with the live vanilla pickup. */
+        ItemStack expected = this.itemStack.get();
+
+        if (expected.isEmpty())
+        {
+            return;
+        }
+
+        LivingEntity picker = actor == null ? player : actor;
+
+        if (picker == null || picker.getWorld().isClient)
+        {
+            return;
+        }
+
+        ServerWorld world = (ServerWorld) picker.getWorld();
+        Vec3d pickupPos = this.resolvePickupPosition(picker);
+        ItemEntity item = this.findMatchingReplayItem(world, film, expected, pickupPos, picker.getPos());
+
+        if (item == null)
+        {
+            return;
+        }
+
+        this.consumeItem(item, picker, expected.getCount());
     }
+
     protected Clip create()
     {
         return new ItemPickupActionClip();
+    }
+
+    private Vec3d resolvePickupPosition(LivingEntity picker)
+    {
+        double x = this.posX.get();
+        double y = this.posY.get();
+        double z = this.posZ.get();
+
+        if (this.relative.get())
+        {
+            Vec3d pos = picker.getPos();
+
+            x += pos.x;
+            y += pos.y;
+            z += pos.z;
+        }
+
+        return new Vec3d(x, y, z);
+    }
+
+    private ItemEntity findMatchingReplayItem(ServerWorld world, Film film, ItemStack expected, Vec3d pickupPos, Vec3d pickerPos)
+    {
+        Box box = new Box(
+            pickupPos.x - PICKUP_SEARCH_RADIUS,
+            pickupPos.y - PICKUP_SEARCH_RADIUS,
+            pickupPos.z - PICKUP_SEARCH_RADIUS,
+            pickupPos.x + PICKUP_SEARCH_RADIUS,
+            pickupPos.y + PICKUP_SEARCH_RADIUS,
+            pickupPos.z + PICKUP_SEARCH_RADIUS
+        );
+        ItemEntity closest = null;
+        double closestScore = Double.MAX_VALUE;
+
+        for (ItemEntity item : world.getEntitiesByClass(ItemEntity.class, box, (entity) -> this.matchesReplayItem(entity, film, expected)))
+        {
+            Vec3d pos = item.getPos();
+            double score = pos.squaredDistanceTo(pickupPos) + pos.squaredDistanceTo(pickerPos) * 0.25D;
+
+            if (score < closestScore)
+            {
+                closest = item;
+                closestScore = score;
+            }
+        }
+
+        return closest;
+    }
+
+    private boolean matchesReplayItem(ItemEntity entity, Film film, ItemStack expected)
+    {
+        return !entity.isRemoved()
+            && isReplayItem(entity, film)
+            && !entity.getStack().isEmpty()
+            && ItemStack.canCombine(expected, entity.getStack());
+    }
+
+    private void consumeItem(ItemEntity item, LivingEntity picker, int requested)
+    {
+        ItemStack stack = item.getStack();
+        int count = Math.min(Math.max(0, requested), stack.getCount());
+
+        if (count <= 0)
+        {
+            return;
+        }
+
+        if (picker instanceof ServerPlayerEntity serverPlayer)
+        {
+            ItemStack inserted = stack.copy();
+
+            inserted.setCount(count);
+
+            int before = inserted.getCount();
+
+            serverPlayer.getInventory().insertStack(inserted);
+
+            count = before - inserted.getCount();
+
+            if (count <= 0)
+            {
+                return;
+            }
+
+            serverPlayer.sendPickup(item, count);
+            serverPlayer.currentScreenHandler.sendContentUpdates();
+        }
+        else if (picker.getWorld() instanceof ServerWorld world)
+        {
+            world.getChunkManager().sendToOtherNearbyPlayers(item, new ItemPickupAnimationS2CPacket(item.getId(), picker.getId(), count));
+        }
+
+        stack.decrement(count);
+        item.setStack(stack);
+
+        if (stack.isEmpty())
+        {
+            item.discard();
+        }
     }
 
     private record PendingPickup(ItemStack stack, Vec3d pos)

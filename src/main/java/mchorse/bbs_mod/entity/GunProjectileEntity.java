@@ -20,6 +20,7 @@ import net.minecraft.entity.attribute.EntityAttributes;
 import net.minecraft.entity.damage.DamageSource;
 import net.minecraft.entity.projectile.ProjectileEntity;
 import net.minecraft.entity.projectile.ProjectileUtil;
+import net.minecraft.item.Items;
 import net.minecraft.nbt.NbtCompound;
 import net.minecraft.particle.ParticleTypes;
 import net.minecraft.server.network.ServerPlayerEntity;
@@ -317,6 +318,15 @@ public class GunProjectileEntity extends ProjectileEntity implements IEntityForm
         }
 
         Entity entity = entityHitResult.getEntity();
+
+        if (entity instanceof LivingEntity livingEntity && this.isBlockedByShield(livingEntity))
+        {
+            this.deflectFromShield(livingEntity);
+            this.impact();
+
+            return;
+        }
+
         float length = (float)this.getVelocity().length();
         int damage = MathHelper.ceil(MathHelper.clamp(length * this.properties.damage, 0, Integer.MAX_VALUE));
 
@@ -364,6 +374,20 @@ public class GunProjectileEntity extends ProjectileEntity implements IEntityForm
         }
     }
 
+    @Override
+    protected boolean canHit(Entity entity)
+    {
+        return super.canHit(entity) && !this.isOwner(entity);
+    }
+
+    @Override
+    protected boolean isOwner(Entity entity)
+    {
+        Entity owner = this.getOwner();
+
+        return super.isOwner(entity) || (owner != null && entity != null && entity.getUuid().equals(owner.getUuid()));
+    }
+
     public void deflect()
     {
         float random = this.random.nextFloat() * 360F;
@@ -372,6 +396,50 @@ public class GunProjectileEntity extends ProjectileEntity implements IEntityForm
         this.setYaw(this.getYaw() + random);
 
         this.prevYaw += random;
+    }
+
+    private boolean isBlockedByShield(LivingEntity target)
+    {
+        if (!target.isBlocking() || target.getActiveItem() == null || !target.getActiveItem().isOf(Items.SHIELD))
+        {
+            return false;
+        }
+
+        Vec3d velocity = this.getVelocity();
+
+        if (velocity.lengthSquared() < 1.0E-7D)
+        {
+            return false;
+        }
+
+        Vec3d projectileDirection = velocity.normalize();
+        Vec3d shieldFacing = target.getRotationVec(1F).normalize();
+
+        return projectileDirection.dotProduct(shieldFacing) < -0.25D;
+    }
+
+    private void deflectFromShield(LivingEntity target)
+    {
+        Vec3d velocity = this.getVelocity();
+
+        if (velocity.lengthSquared() < 1.0E-7D)
+        {
+            this.deflect();
+
+            return;
+        }
+
+        Vec3d direction = velocity.normalize();
+        Vec3d normal = target.getRotationVec(1F).normalize();
+        Vec3d reflected = direction.subtract(normal.multiply(2D * direction.dotProduct(normal))).add(0D, 0.15D, 0D).normalize();
+        double speed = Math.max(0.1D, velocity.length() * 0.65D);
+
+        this.setVelocity(reflected.multiply(speed));
+        this.setYaw(MathUtils.toDeg((float) MathHelper.atan2(reflected.x, reflected.z)));
+        this.setPitch(MathUtils.toDeg((float) MathHelper.atan2(reflected.y, reflected.horizontalLength())));
+        this.prevYaw = this.getYaw();
+        this.prevPitch = this.getPitch();
+        this.setPosition(this.getPos().add(normal.multiply(0.35D)));
     }
 
     @Override

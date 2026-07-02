@@ -341,6 +341,7 @@ public class UIKeys
     public static final IKey FILM_REPLAY_AXES_PREVIEW = L10n.lang("bbs.ui.film.replay.axes_preview");
     public static final IKey FILM_REPLAY_CONTEXT_ADD = L10n.lang("bbs.ui.film.replay.context.add");
     public static final IKey FILM_REPLAY_CONTEXT_ANIMATION_TO_KEYFRAMES = L10n.lang("bbs.ui.film.replay.context.animation_to_keyframes");
+    public static final IKey FILM_REPLAY_CONTEXT_LIMBS_TO_POSE = L10n.lang("bbs.ui.film.replay.context.limbs_to_pose");
     public static final IKey FILM_REPLAY_CONTEXT_POSES_TO_LIMBS = L10n.lang("bbs.ui.film.replay.context.poses_to_limbs");
     public static final IKey FILM_REPLAY_CONTEXT_MOVE_HERE = L10n.lang("bbs.ui.film.replay.context.move_here");
     public static final IKey FILM_REPLAY_EXPAND_POSE_TABS = L10n.lang("bbs.ui.film.replay.expand_pose_tabs");

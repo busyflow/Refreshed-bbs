@@ -12,4 +12,7 @@ public interface MinecraftClientAccessor
 
     @Invoker("doItemUse")
     void bbs$doItemUse();
+
+    @Invoker("handleBlockBreaking")
+    void bbs$handleBlockBreaking(boolean breaking);
 }

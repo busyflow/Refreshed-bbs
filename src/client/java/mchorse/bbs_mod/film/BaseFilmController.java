@@ -3,9 +3,12 @@ package mchorse.bbs_mod.film;
 import com.mojang.blaze3d.systems.RenderSystem;
 import io.netty.util.collection.IntObjectHashMap;
 import io.netty.util.collection.IntObjectMap;
+import mchorse.bbs_mod.BBSMod;
+import mchorse.bbs_mod.actions.types.item.UseItemActionClip;
 import mchorse.bbs_mod.client.BBSRendering;
 import mchorse.bbs_mod.client.renderer.ModelBlockEntityRenderer;
 import mchorse.bbs_mod.entity.ActorEntity;
+import mchorse.bbs_mod.entity.GunProjectileEntity;
 import mchorse.bbs_mod.film.replays.PerLimbService;
 import mchorse.bbs_mod.film.replays.Replay;
 import mchorse.bbs_mod.forms.FormUtils;
@@ -24,6 +27,7 @@ import mchorse.bbs_mod.forms.renderers.FormRenderingContext;
 import mchorse.bbs_mod.forms.renderers.FormRenderer;
 import mchorse.bbs_mod.forms.renderers.utils.MatrixCache;
 import mchorse.bbs_mod.forms.renderers.utils.MatrixCacheEntry;
+import mchorse.bbs_mod.items.GunProperties;
 import mchorse.bbs_mod.mixin.LimbAnimatorAccessor;
 import mchorse.bbs_mod.mixin.client.ClientPlayerEntityAccessor;
 import mchorse.bbs_mod.morphing.Morph;
@@ -36,6 +40,7 @@ import mchorse.bbs_mod.utils.MathUtils;
 import mchorse.bbs_mod.utils.MatrixStackUtils;
 import mchorse.bbs_mod.utils.Pair;
 import mchorse.bbs_mod.utils.StringUtils;
+import mchorse.bbs_mod.utils.clips.Clip;
 import mchorse.bbs_mod.utils.interps.Lerps;
 import mchorse.bbs_mod.utils.joml.Matrices;
 import mchorse.bbs_mod.utils.joml.Vectors;
@@ -50,14 +55,34 @@ import net.minecraft.client.render.LightmapTextureManager;
 import net.minecraft.client.render.OverlayTexture;
 import net.minecraft.client.render.VertexConsumerProvider;
 import net.minecraft.client.util.math.MatrixStack;
+import net.minecraft.enchantment.EnchantmentHelper;
 import net.minecraft.entity.Entity;
 import net.minecraft.entity.EquipmentSlot;
 import net.minecraft.entity.LimbAnimator;
+import net.minecraft.entity.LivingEntity;
 import net.minecraft.entity.MovementType;
-import net.minecraft.item.ItemStack;
 import net.minecraft.entity.player.PlayerEntity;
+import net.minecraft.entity.projectile.ArrowEntity;
+import net.minecraft.entity.projectile.FireworkRocketEntity;
+import net.minecraft.entity.projectile.ProjectileEntity;
+import net.minecraft.entity.projectile.SpectralArrowEntity;
+import net.minecraft.entity.projectile.TridentEntity;
+import net.minecraft.entity.projectile.thrown.EggEntity;
+import net.minecraft.entity.projectile.thrown.EnderPearlEntity;
+import net.minecraft.entity.projectile.thrown.ExperienceBottleEntity;
+import net.minecraft.entity.projectile.thrown.PotionEntity;
+import net.minecraft.entity.projectile.thrown.SnowballEntity;
+import net.minecraft.entity.projectile.thrown.ThrownItemEntity;
+import net.minecraft.item.BowItem;
+import net.minecraft.item.CrossbowItem;
+import net.minecraft.item.ItemStack;
+import net.minecraft.item.Items;
+import net.minecraft.nbt.NbtList;
 import net.minecraft.particle.BlockStateParticleEffect;
 import net.minecraft.particle.ParticleTypes;
+import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.network.ServerPlayerEntity;
+import net.minecraft.server.world.ServerWorld;
 import net.minecraft.text.Text;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.math.Vec3d;
@@ -68,10 +93,13 @@ import org.joml.Matrix4f;
 import org.joml.Vector3d;
 import org.joml.Vector3f;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.UUID;
 import java.util.WeakHashMap;
+import java.util.function.Consumer;
 
 public abstract class BaseFilmController
 {
@@ -754,8 +782,35 @@ public abstract class BaseFilmController
         replay.keyframes.apply(ticks, entity);
         applyLimbPhaseOffset(replay, entity);
         spawnRecordedMiningParticles(replay, ticks);
-        spawnArrowOnBowRelease(replay, entity, ticks);
+        spawnRecordedProjectiles(this.film, replay, entity, ticks, this.hasServerActor(replay), this.hasServerPlayerActor(replay));
         replay.applyClientActions(ticks, entity, this.film);
+    }
+
+    private boolean hasServerActor(Replay replay)
+    {
+        Map<String, Integer> actors = this.getActors();
+
+        return replay != null && actors != null && actors.containsKey(replay.getId());
+    }
+
+    private boolean hasServerPlayerActor(Replay replay)
+    {
+        Map<String, Integer> actors = this.getActors();
+
+        if (replay == null || actors == null)
+        {
+            return false;
+        }
+
+        Integer entityId = actors.get(replay.getId());
+        MinecraftClient mc = MinecraftClient.getInstance();
+
+        if (entityId == null || mc.world == null)
+        {
+            return false;
+        }
+
+        return mc.world.getEntityById(entityId) instanceof PlayerEntity;
     }
 
     /**
@@ -765,6 +820,10 @@ public abstract class BaseFilmController
      */
     private static final WeakHashMap<IEntity, Boolean> LAST_USING_ITEM = new WeakHashMap<>();
     private static final WeakHashMap<IEntity, Integer> LAST_USE_TIME = new WeakHashMap<>();
+    private static final WeakHashMap<IEntity, Integer> LAST_INSTANT_PROJECTILE_TICK = new WeakHashMap<>();
+
+    private record ShotPose(net.minecraft.registry.RegistryKey<World> worldKey, double x, double y, double z, float yaw, float pitch, UUID ownerUuid) {}
+    private record ShieldDeflection(double x, double y, double z, Vec3d direction) {}
 
     /**
      * When the replay's {@code isUsingItem} transitions from 1→0 with a
@@ -901,6 +960,746 @@ public abstract class BaseFilmController
 
             sw.spawnEntity(arrow);
         });
+    }
+
+    private static void spawnRecordedProjectiles(Film film, Replay replay, IEntity entity, int tick, boolean hasServerActor, boolean hasServerPlayerActor)
+    {
+        spawnBowArrowOnRelease(film, replay, entity, tick, !hasServerPlayerActor);
+
+        if (!hasServerActor)
+        {
+            spawnInstantUseProjectiles(film, replay, entity, tick);
+            spawnCrossbowArrowsOnChargedDrop(film, replay, entity, tick);
+        }
+    }
+
+    private static void spawnBowArrowOnRelease(Film film, Replay replay, IEntity entity, int tick, boolean spawnProjectile)
+    {
+        if (replay == null || entity == null || replay.keyframes.isUsingItem.isEmpty())
+        {
+            return;
+        }
+
+        boolean usingNow = replay.keyframes.isUsingItem.interpolate(tick).doubleValue() > 0.5;
+        int useTimeNow = (int) Math.round(replay.keyframes.useTime.interpolate(tick).doubleValue());
+        Boolean wasUsing = LAST_USING_ITEM.get(entity);
+        Integer lastUseTimeBoxed = LAST_USE_TIME.get(entity);
+
+        LAST_USING_ITEM.put(entity, usingNow);
+        LAST_USE_TIME.put(entity, useTimeNow);
+
+        if (wasUsing == null || !wasUsing || usingNow)
+        {
+            return;
+        }
+
+        int previousUseTime = lastUseTimeBoxed == null ? 0 : lastUseTimeBoxed;
+
+        if (previousUseTime <= 0)
+        {
+            return;
+        }
+
+        if (!spawnProjectile)
+        {
+            return;
+        }
+
+        int recordedHand = (int) Math.round(replay.keyframes.usingHand.interpolate(tick - 1).doubleValue());
+        ItemStack heldStack = getRecordedHandStack(replay, entity, tick - 1, recordedHand);
+
+        if (heldStack == null || heldStack.isEmpty())
+        {
+            return;
+        }
+
+        if (heldStack.getItem() instanceof BowItem)
+        {
+            float pullProgress = Math.min(previousUseTime / 20F, 1F);
+
+            spawnArrow(film, replay, entity, tick - 1, pullProgress * 3F, 1F, pullProgress >= 1F, 0F);
+        }
+        else if (heldStack.isOf(Items.TRIDENT))
+        {
+            spawnTrident(film, replay, entity, tick - 1, heldStack, previousUseTime);
+        }
+    }
+
+    private static void spawnInstantUseProjectiles(Film film, Replay replay, IEntity entity, int tick)
+    {
+        if (replay == null || entity == null)
+        {
+            return;
+        }
+
+        Integer last = LAST_INSTANT_PROJECTILE_TICK.get(entity);
+
+        if (last != null && last == tick)
+        {
+            return;
+        }
+
+        boolean spawned = false;
+
+        for (Clip clip : replay.actions.getClips(tick))
+        {
+            if (!(clip instanceof UseItemActionClip useItem))
+            {
+                continue;
+            }
+
+            ItemStack stack = useItem.itemStack.get();
+            int handIndex = useItem.hand.get() ? 0 : 1;
+
+            if (isChargedCrossbow(stack))
+            {
+                spawned |= spawnCrossbowProjectiles(film, replay, entity, tick, stack);
+            }
+            else if (stack != null && stack.getItem() == BBSMod.GUN_ITEM)
+            {
+                spawned |= spawnGunProjectiles(film, replay, entity, tick, stack, handIndex);
+            }
+            else if (isInstantThrownProjectile(stack))
+            {
+                spawned |= spawnThrownProjectile(film, replay, entity, tick, stack);
+            }
+        }
+
+        if (spawned)
+        {
+            LAST_INSTANT_PROJECTILE_TICK.put(entity, tick);
+        }
+    }
+
+    private static void spawnCrossbowArrowsOnChargedDrop(Film film, Replay replay, IEntity entity, int tick)
+    {
+        if (replay == null || entity == null)
+        {
+            return;
+        }
+
+        Integer last = LAST_INSTANT_PROJECTILE_TICK.get(entity);
+
+        if (last != null && last == tick)
+        {
+            return;
+        }
+
+        for (int hand = 0; hand <= 1; hand++)
+        {
+            ItemStack previous = getRecordedHandStack(replay, entity, tick - 1, hand);
+            ItemStack current = getRecordedHandStack(replay, entity, tick, hand);
+
+            if (isChargedCrossbow(previous) && !isChargedCrossbow(current) && spawnCrossbowProjectiles(film, replay, entity, tick - 1, previous))
+            {
+                LAST_INSTANT_PROJECTILE_TICK.put(entity, tick);
+
+                return;
+            }
+        }
+    }
+
+    private static boolean spawnCrossbowProjectiles(Film film, Replay replay, IEntity entity, int tick, ItemStack stack)
+    {
+        List<ItemStack> projectiles = getChargedProjectiles(stack);
+        int count = projectiles.size();
+        boolean spawned = false;
+
+        for (int i = 0; i < count; i++)
+        {
+            float yawOffset = count <= 1 ? 0F : (i - (count - 1) / 2F) * 10F;
+
+            spawned |= spawnCrossbowProjectile(film, replay, entity, tick, projectiles.get(i), 3.15F, 1F, yawOffset);
+        }
+
+        return spawned;
+    }
+
+    private static boolean spawnCrossbowProjectile(Film film, Replay replay, IEntity entity, int tick, ItemStack projectileStack, float velocity, float divergence, float yawOffset)
+    {
+        ShotPose pose = createShotPose(replay, entity, tick);
+
+        if (pose == null)
+        {
+            return false;
+        }
+
+        ItemStack stack = projectileStack == null || projectileStack.isEmpty() ? new ItemStack(Items.ARROW) : projectileStack.copy();
+        Vec3d direction = getDirection(pose.pitch(), pose.yaw() + yawOffset);
+        ShieldDeflection deflection = findShieldDeflection(film, replay, tick, pose, direction);
+
+        return executeOnPlaybackServer(pose, (sw) ->
+        {
+            LivingEntity owner = getServerOwner(sw, pose.ownerUuid());
+
+            if (owner == null)
+            {
+                return;
+            }
+
+            Vec3d position = new Vec3d(pose.x(), pose.y(), pose.z());
+            Vec3d shotDirection = direction;
+            float shotVelocity = velocity;
+
+            if (deflection != null)
+            {
+                position = new Vec3d(deflection.x(), deflection.y(), deflection.z());
+                shotDirection = deflection.direction();
+                shotVelocity = Math.max(0.6F, velocity * 0.65F);
+            }
+
+            ProjectileEntity projectile = createCrossbowProjectile(sw, owner, stack, position);
+
+            if (projectile == null)
+            {
+                return;
+            }
+
+            projectile.setVelocity(shotDirection.x, shotDirection.y, shotDirection.z, shotVelocity, divergence);
+            sw.spawnEntity(projectile);
+        });
+    }
+
+    private static ProjectileEntity createCrossbowProjectile(ServerWorld world, LivingEntity owner, ItemStack stack, Vec3d position)
+    {
+        if (stack.isOf(Items.FIREWORK_ROCKET))
+        {
+            return new FireworkRocketEntity(world, stack.copy(), owner, position.x, position.y, position.z, true);
+        }
+
+        if (stack.isOf(Items.SPECTRAL_ARROW))
+        {
+            SpectralArrowEntity arrow = new SpectralArrowEntity(world, owner);
+
+            arrow.setPosition(position.x, position.y, position.z);
+
+            return arrow;
+        }
+
+        ArrowEntity arrow = new ArrowEntity(world, owner);
+
+        arrow.setPosition(position.x, position.y, position.z);
+        arrow.initFromStack(stack.copy());
+
+        return arrow;
+    }
+
+    private static boolean spawnThrownProjectile(Film film, Replay replay, IEntity entity, int tick, ItemStack stack)
+    {
+        ShotPose pose = createShotPose(replay, entity, tick);
+
+        if (pose == null || stack == null || stack.isEmpty())
+        {
+            return false;
+        }
+
+        float velocity = getThrownProjectileVelocity(stack);
+        Vec3d direction = getDirection(pose.pitch() + getThrownProjectilePitchOffset(stack), pose.yaw());
+        ShieldDeflection deflection = findShieldDeflection(film, replay, tick, pose, direction);
+        ItemStack projectileStack = stack.copy();
+
+        return executeOnPlaybackServer(pose, (sw) ->
+        {
+            LivingEntity owner = getServerOwner(sw, pose.ownerUuid());
+
+            if (owner == null)
+            {
+                return;
+            }
+
+            ThrownItemEntity projectile = createThrownProjectile(sw, owner, projectileStack);
+
+            if (projectile == null)
+            {
+                return;
+            }
+
+            Vec3d position = new Vec3d(pose.x(), pose.y(), pose.z());
+            Vec3d shotDirection = direction;
+            float shotVelocity = velocity;
+
+            if (deflection != null)
+            {
+                position = new Vec3d(deflection.x(), deflection.y(), deflection.z());
+                shotDirection = deflection.direction();
+                shotVelocity = Math.max(0.2F, velocity * 0.65F);
+            }
+
+            projectile.setPosition(position.x, position.y, position.z);
+            projectile.setVelocity(shotDirection.x, shotDirection.y, shotDirection.z, shotVelocity, 1F);
+            sw.spawnEntity(projectile);
+        });
+    }
+
+    private static ThrownItemEntity createThrownProjectile(ServerWorld world, LivingEntity owner, ItemStack stack)
+    {
+        ThrownItemEntity projectile = null;
+
+        if (stack.isOf(Items.SPLASH_POTION) || stack.isOf(Items.LINGERING_POTION))
+        {
+            projectile = new PotionEntity(world, owner);
+        }
+        else if (stack.isOf(Items.SNOWBALL))
+        {
+            projectile = new SnowballEntity(world, owner);
+        }
+        else if (stack.isOf(Items.EGG))
+        {
+            projectile = new EggEntity(world, owner);
+        }
+        else if (stack.isOf(Items.ENDER_PEARL))
+        {
+            projectile = new EnderPearlEntity(world, owner);
+        }
+        else if (stack.isOf(Items.EXPERIENCE_BOTTLE))
+        {
+            projectile = new ExperienceBottleEntity(world, owner);
+        }
+
+        if (projectile != null)
+        {
+            projectile.setItem(stack.copy());
+        }
+
+        return projectile;
+    }
+
+    private static float getThrownProjectilePitchOffset(ItemStack stack)
+    {
+        return stack.isOf(Items.SPLASH_POTION) || stack.isOf(Items.LINGERING_POTION) || stack.isOf(Items.EXPERIENCE_BOTTLE) ? -20F : 0F;
+    }
+
+    private static float getThrownProjectileVelocity(ItemStack stack)
+    {
+        return stack.isOf(Items.EXPERIENCE_BOTTLE) ? 0.7F : stack.isOf(Items.SPLASH_POTION) || stack.isOf(Items.LINGERING_POTION) ? 0.5F : 1.5F;
+    }
+
+    private static boolean isInstantThrownProjectile(ItemStack stack)
+    {
+        return stack != null
+            && (stack.isOf(Items.SPLASH_POTION)
+                || stack.isOf(Items.LINGERING_POTION)
+                || stack.isOf(Items.SNOWBALL)
+                || stack.isOf(Items.EGG)
+                || stack.isOf(Items.ENDER_PEARL)
+                || stack.isOf(Items.EXPERIENCE_BOTTLE));
+    }
+
+    private static boolean spawnTrident(Film film, Replay replay, IEntity entity, int tick, ItemStack stack, int useTicks)
+    {
+        if (useTicks < 10 || stack == null || stack.isEmpty() || EnchantmentHelper.getRiptide(stack) > 0)
+        {
+            return false;
+        }
+
+        ShotPose pose = createShotPose(replay, entity, tick);
+
+        if (pose == null)
+        {
+            return false;
+        }
+
+        Vec3d direction = getDirection(pose.pitch(), pose.yaw());
+        ShieldDeflection deflection = findShieldDeflection(film, replay, tick, pose, direction);
+        ItemStack tridentStack = stack.copy();
+
+        return executeOnPlaybackServer(pose, (sw) ->
+        {
+            LivingEntity owner = getServerOwner(sw, pose.ownerUuid());
+
+            if (owner == null)
+            {
+                return;
+            }
+
+            TridentEntity trident = new TridentEntity(sw, owner, tridentStack);
+            Vec3d position = new Vec3d(pose.x(), pose.y(), pose.z());
+            Vec3d shotDirection = direction;
+            float shotVelocity = 2.5F;
+
+            if (deflection != null)
+            {
+                position = new Vec3d(deflection.x(), deflection.y(), deflection.z());
+                shotDirection = deflection.direction();
+                shotVelocity = Math.max(0.6F, shotVelocity * 0.65F);
+            }
+
+            trident.setPosition(position.x, position.y, position.z);
+            trident.setVelocity(shotDirection.x, shotDirection.y, shotDirection.z, shotVelocity, 1F);
+            sw.spawnEntity(trident);
+        });
+    }
+
+    private static boolean spawnArrow(Film film, Replay replay, IEntity entity, int tick, float velocity, float divergence, boolean critical, float yawOffset)
+    {
+        ShotPose pose = createShotPose(replay, entity, tick);
+
+        if (pose == null)
+        {
+            return false;
+        }
+
+        Vec3d direction = getDirection(pose.pitch(), pose.yaw() + yawOffset);
+        ShieldDeflection deflection = findShieldDeflection(film, replay, tick, pose, direction);
+
+        return executeOnPlaybackServer(pose, (sw) ->
+        {
+            LivingEntity owner = getServerOwner(sw, pose.ownerUuid());
+
+            if (owner == null)
+            {
+                return;
+            }
+
+            net.minecraft.entity.projectile.ArrowEntity arrow = new net.minecraft.entity.projectile.ArrowEntity(sw, owner);
+            Vec3d shotDirection = direction;
+            float shotVelocity = velocity;
+
+            if (deflection != null)
+            {
+                shotDirection = deflection.direction();
+                shotVelocity = Math.max(0.6F, velocity * 0.65F);
+                arrow.setPosition(deflection.x(), deflection.y(), deflection.z());
+            }
+            else
+            {
+                arrow.setPosition(pose.x(), pose.y(), pose.z());
+            }
+
+            arrow.setVelocity(shotDirection.x, shotDirection.y, shotDirection.z, shotVelocity, divergence);
+
+            if (critical)
+            {
+                arrow.setCritical(true);
+            }
+
+            sw.spawnEntity(arrow);
+        });
+    }
+
+    private static ShieldDeflection findShieldDeflection(Film film, Replay shooter, int tick, ShotPose pose, Vec3d direction)
+    {
+        if (film == null || shooter == null || pose == null || direction == null || film.replays == null)
+        {
+            return null;
+        }
+
+        Vec3d origin = new Vec3d(pose.x(), pose.y(), pose.z());
+        Replay bestReplay = null;
+        Vec3d bestPoint = null;
+        Vec3d bestNormal = null;
+        double bestForward = Double.MAX_VALUE;
+
+        for (Replay candidate : film.replays.getList())
+        {
+            if (candidate == null || candidate == shooter || !isShieldBlockingReplay(candidate, tick))
+            {
+                continue;
+            }
+
+            Vec3d shieldPoint = getReplayShieldPoint(candidate, tick);
+            Vec3d toShield = shieldPoint.subtract(origin);
+            double forward = toShield.dotProduct(direction);
+
+            if (forward < 0.25D || forward > 96D)
+            {
+                continue;
+            }
+
+            Vec3d closest = origin.add(direction.multiply(forward));
+            double distanceSq = shieldPoint.squaredDistanceTo(closest);
+
+            if (distanceSq > 1.8D)
+            {
+                continue;
+            }
+
+            Vec3d shieldNormal = getReplayLookDirection(candidate, tick);
+            Vec3d fromShieldToShot = origin.subtract(shieldPoint).normalize();
+
+            if (shieldNormal.dotProduct(fromShieldToShot) < 0.1D)
+            {
+                continue;
+            }
+
+            if (forward < bestForward)
+            {
+                bestForward = forward;
+                bestReplay = candidate;
+                bestPoint = shieldPoint;
+                bestNormal = shieldNormal;
+            }
+        }
+
+        if (bestReplay == null || bestPoint == null || bestNormal == null)
+        {
+            return null;
+        }
+
+        double dot = direction.dotProduct(bestNormal);
+        Vec3d reflected = direction.subtract(bestNormal.multiply(2D * dot)).add(0D, 0.25D, 0D).normalize();
+        Vec3d spawn = bestPoint.add(bestNormal.multiply(0.65D)).add(0D, -0.15D, 0D);
+
+        return new ShieldDeflection(spawn.x, spawn.y, spawn.z, reflected);
+    }
+
+    private static boolean isShieldBlockingReplay(Replay replay, int tick)
+    {
+        if (replay == null || replay.keyframes.isUsingItem.isEmpty())
+        {
+            return false;
+        }
+
+        boolean using = replay.keyframes.isUsingItem.interpolate(tick).doubleValue() > 0.5D;
+
+        if (!using)
+        {
+            return false;
+        }
+
+        int hand = (int) Math.round(replay.keyframes.usingHand.interpolate(tick).doubleValue());
+        ItemStack stack = hand == 1
+            ? replay.keyframes.offHand.interpolate(tick, ItemStack.EMPTY)
+            : replay.keyframes.mainHand.interpolate(tick, ItemStack.EMPTY);
+
+        return stack != null && stack.isOf(Items.SHIELD);
+    }
+
+    private static Vec3d getReplayShieldPoint(Replay replay, int tick)
+    {
+        double x = replay.keyframes.x.interpolate(tick);
+        double y = replay.keyframes.y.interpolate(tick) + getReplayEyeHeight(replay) * 0.82D;
+        double z = replay.keyframes.z.interpolate(tick);
+
+        return new Vec3d(x, y, z);
+    }
+
+    private static double getReplayEyeHeight(Replay replay)
+    {
+        Form form = replay == null ? null : replay.form.get();
+
+        if (form != null && form.hitbox.get())
+        {
+            return form.hitboxHeight.get() * form.hitboxEyeHeight.get();
+        }
+
+        return 1.62D;
+    }
+
+    private static Vec3d getReplayLookDirection(Replay replay, int tick)
+    {
+        float yaw = replay.keyframes.headYaw.interpolate(tick).floatValue();
+        float pitch = replay.keyframes.pitch.interpolate(tick).floatValue();
+
+        return getDirection(pitch, yaw);
+    }
+
+    private static boolean spawnGunProjectiles(Film film, Replay replay, IEntity entity, int tick, ItemStack stack, int handIndex)
+    {
+        ShotPose pose = createShotPose(replay, entity, tick);
+
+        if (pose == null)
+        {
+            return false;
+        }
+
+        ItemStack shotStack = stack.copy();
+
+        return executeOnPlaybackServer(pose, (sw) ->
+        {
+            GunProperties properties = GunProperties.get(shotStack);
+
+            if (properties.launch)
+            {
+                return;
+            }
+
+            LivingEntity owner = getServerOwner(sw, pose.ownerUuid());
+            int projectiles = Math.max(properties.projectiles, 1);
+
+            for (int i = 0; i < projectiles; i++)
+            {
+                GunProjectileEntity projectile = new GunProjectileEntity(BBSMod.GUN_PROJECTILE_ENTITY, sw);
+                float yaw = pose.yaw() + (float) (properties.scatterY * (Math.random() - 0.5D));
+                float pitch = pose.pitch() + (float) (properties.scatterX * (Math.random() - 0.5D));
+                Vec3d direction = getDirection(pitch, yaw);
+                ShieldDeflection deflection = findShieldDeflection(film, replay, tick, pose, direction);
+                Vec3d position = new Vec3d(pose.x(), pose.y(), pose.z());
+                Vec3d velocity = direction.multiply(properties.speed);
+
+                projectile.setProperties(properties);
+                projectile.setForm(FormUtils.copy(properties.projectileForm));
+
+                if (deflection != null)
+                {
+                    position = new Vec3d(deflection.x(), deflection.y(), deflection.z());
+                    velocity = deflection.direction().multiply(Math.max(0.1F, properties.speed * 0.65F));
+                }
+
+                projectile.setPos(position.x, position.y, position.z);
+                projectile.setVelocity(velocity);
+
+                if (owner != null)
+                {
+                    projectile.setOwner(owner);
+                }
+
+                projectile.calculateDimensions();
+                sw.spawnEntity(projectile);
+            }
+        });
+    }
+
+    private static boolean executeOnPlaybackServer(ShotPose pose, Consumer<ServerWorld> spawner)
+    {
+        MinecraftClient mc = MinecraftClient.getInstance();
+
+        if (mc == null || !mc.isInSingleplayer() || mc.getServer() == null || pose == null || spawner == null)
+        {
+            return false;
+        }
+
+        MinecraftServer server = mc.getServer();
+
+        server.execute(() ->
+        {
+            ServerWorld world = server.getWorld(pose.worldKey());
+
+            if (world != null)
+            {
+                spawner.accept(world);
+            }
+        });
+
+        return true;
+    }
+
+    private static ShotPose createShotPose(Replay replay, IEntity entity, int tick)
+    {
+        if (replay == null || entity == null)
+        {
+            return null;
+        }
+
+        World world = entity.getWorld();
+        MinecraftClient mc = MinecraftClient.getInstance();
+
+        if (world == null && mc != null)
+        {
+            world = mc.world;
+        }
+
+        if (world == null)
+        {
+            return null;
+        }
+
+        double x = replay.keyframes.x.interpolate(tick);
+        double y = replay.keyframes.y.interpolate(tick) + getRecordedEyeHeight(entity);
+        double z = replay.keyframes.z.interpolate(tick);
+        float yaw = replay.keyframes.headYaw.interpolate(tick).floatValue();
+        float pitch = replay.keyframes.pitch.interpolate(tick).floatValue();
+
+        return new ShotPose(world.getRegistryKey(), x, y, z, yaw, pitch, getOwnerUuid(entity, mc));
+    }
+
+    private static double getRecordedEyeHeight(IEntity entity)
+    {
+        Form form = entity.getForm();
+
+        if (form != null && form.hitbox.get())
+        {
+            return form.hitboxHeight.get() * form.hitboxEyeHeight.get();
+        }
+
+        return entity.getEyeHeight();
+    }
+
+    private static UUID getOwnerUuid(IEntity entity, MinecraftClient mc)
+    {
+        if (entity instanceof MCEntity wrapper && wrapper.getMcEntity() instanceof LivingEntity living)
+        {
+            return living.getUuid();
+        }
+
+        return mc == null || mc.player == null ? null : mc.player.getUuid();
+    }
+
+    private static LivingEntity getServerOwner(ServerWorld world, UUID uuid)
+    {
+        if (world == null || uuid == null)
+        {
+            return null;
+        }
+
+        ServerPlayerEntity player = world.getServer().getPlayerManager().getPlayer(uuid);
+
+        if (player != null)
+        {
+            return player;
+        }
+
+        Entity entity = world.getEntity(uuid);
+
+        return entity instanceof LivingEntity living ? living : null;
+    }
+
+    private static ItemStack getRecordedHandStack(Replay replay, IEntity entity, int tick, int handIndex)
+    {
+        EquipmentSlot slot = handIndex == 1 ? EquipmentSlot.OFFHAND : EquipmentSlot.MAINHAND;
+        ItemStack fallback = entity == null ? ItemStack.EMPTY : entity.getEquipmentStack(slot);
+
+        if (replay == null)
+        {
+            return fallback;
+        }
+
+        return handIndex == 1
+            ? replay.keyframes.offHand.interpolate(tick, fallback)
+            : replay.keyframes.mainHand.interpolate(tick, fallback);
+    }
+
+    private static boolean isChargedCrossbow(ItemStack stack)
+    {
+        return stack != null && stack.isOf(Items.CROSSBOW) && CrossbowItem.isCharged(stack);
+    }
+
+    private static List<ItemStack> getChargedProjectiles(ItemStack stack)
+    {
+        List<ItemStack> projectiles = new ArrayList<>();
+
+        if (stack != null && stack.hasNbt() && stack.getNbt().contains("ChargedProjectiles", 9))
+        {
+            NbtList list = stack.getNbt().getList("ChargedProjectiles", 10);
+
+            for (int i = 0; i < list.size(); i++)
+            {
+                ItemStack projectile = ItemStack.fromNbt(list.getCompound(i));
+
+                if (!projectile.isEmpty())
+                {
+                    projectiles.add(projectile);
+                }
+            }
+        }
+
+        if (projectiles.isEmpty())
+        {
+            projectiles.add(new ItemStack(Items.ARROW));
+        }
+
+        return projectiles;
+    }
+
+    private static Vec3d getDirection(float pitch, float yaw)
+    {
+        double pitchRadians = Math.toRadians(pitch);
+        double yawRadians = Math.toRadians(yaw);
+        double x = -Math.sin(yawRadians) * Math.cos(pitchRadians);
+        double y = -Math.sin(pitchRadians);
+        double z = Math.cos(yawRadians) * Math.cos(pitchRadians);
+
+        return new Vec3d(x, y, z).normalize();
     }
 
     /**

@@ -271,8 +271,7 @@ public class UIUnifiedPickOverlayPanel extends UIOverlayPanel
                 NbtCompound nbt = new StringNbtReader(new StringReader(v.toString())).parseCompound();
                 ItemStack parsed = ItemStack.fromNbt(nbt);
 
-                this.acceptItem(parsed);
-                this.selectId(Registries.ITEM.getId(parsed.getItem()).toString());
+                this.acceptExactItem(parsed, false);
             }
             catch (Exception e)
             {}
@@ -314,10 +313,7 @@ public class UIUnifiedPickOverlayPanel extends UIOverlayPanel
 
         if (mode == PickerMode.ITEM)
         {
-            this.selectedId = Registries.ITEM.getId(this.itemStack.getItem()).toString();
-            this.itemCount.limit(1, this.itemStack.getMaxCount(), true).setValue(this.itemStack.getCount());
-            this.itemName.setText(this.itemStack.getName().getString());
-            this.updateItemNbt();
+            this.syncItemControls(true);
         }
         else
         {
@@ -366,9 +362,7 @@ public class UIUnifiedPickOverlayPanel extends UIOverlayPanel
             }
 
             this.acceptItem(selected);
-            this.itemCount.limit(1, selected.getMaxCount(), true).setValue(selected.getCount());
-            this.itemName.setText(selected.getName().getString());
-            this.updateItemNbt();
+            this.syncItemControls(true);
         }
         else
         {
@@ -382,6 +376,25 @@ public class UIUnifiedPickOverlayPanel extends UIOverlayPanel
 
             this.acceptBlock(selectedState);
             this.fillBlockProperties(this.blockState);
+        }
+    }
+
+    private void acceptExactItem(ItemStack stack, boolean rewriteNbt)
+    {
+        this.acceptItem(stack);
+        this.syncItemControls(rewriteNbt);
+    }
+
+    private void syncItemControls(boolean rewriteNbt)
+    {
+        this.selectedId = Registries.ITEM.getId(this.itemStack.getItem()).toString();
+        this.list.list.setCurrentScroll(this.selectedId);
+        this.itemCount.limit(1, Math.max(1, this.itemStack.getMaxCount()), true).setValue(Math.max(1, this.itemStack.getCount()));
+        this.itemName.setText(this.itemStack.getName().getString());
+
+        if (rewriteNbt)
+        {
+            this.updateItemNbt();
         }
     }
 
@@ -529,8 +542,7 @@ public class UIUnifiedPickOverlayPanel extends UIOverlayPanel
 
             if (UIUnifiedPickOverlayPanel.this.mode == PickerMode.ITEM)
             {
-                UIUnifiedPickOverlayPanel.this.acceptItem(stack);
-                UIUnifiedPickOverlayPanel.this.selectId(Registries.ITEM.getId(stack.getItem()).toString());
+                UIUnifiedPickOverlayPanel.this.acceptExactItem(stack, true);
             }
             else if (stack.getItem() instanceof BlockItem blockItem)
             {

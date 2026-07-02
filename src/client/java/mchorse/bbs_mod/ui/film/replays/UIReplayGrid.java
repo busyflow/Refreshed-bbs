@@ -283,14 +283,14 @@ public class UIReplayGrid extends UIElement
 
                 if (clipboardGroup != null)
                 {
-                    menu.action(Icons.PASTE, UIKeys.SCENE_REPLAYS_CONTEXT_PASTE_GROUP, () -> list.pasteReplayCategory(clipboardGroup, category));
+                    menu.action(Icons.PASTE, UIKeys.SCENE_REPLAYS_CONTEXT_PASTE_GROUP, () -> list.pasteReplayCategoryFromClipboard(category));
                 }
 
                 MapType clipboardReplays = Window.getClipboardMap("_CopyReplay");
 
                 if (clipboardReplays != null)
                 {
-                    menu.action(Icons.PASTE, UIKeys.SCENE_REPLAYS_CONTEXT_PASTE, () -> list.pasteReplay(clipboardReplays, category));
+                    menu.action(Icons.PASTE, UIKeys.SCENE_REPLAYS_CONTEXT_PASTE, () -> list.pasteReplayFromClipboard(category));
                 }
 
                 menu.action(Icons.TRASH, UIKeys.SCENE_REPLAYS_CONTEXT_REMOVE_CATEGORY, () -> list.removeReplayCategory(category));

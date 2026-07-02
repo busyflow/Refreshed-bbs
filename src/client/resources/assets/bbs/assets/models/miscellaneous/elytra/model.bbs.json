@@ -1,0 +1,52 @@
+{
+    "version": "0.7.2",
+    "animations": {},
+    "model": {
+        "groups": {
+            "right": {
+                "origin": [1, 11, 3],
+                "parent": "wingsstanding",
+                "cubes": [
+                    {
+                        "origin": [1, 11, 3],
+                        "from": [-5, -9, 2],
+                        "size": [10, 20, 2],
+                        "rotate": [-4.98107, 0.43523, 9.9811],
+                        "uvs": {
+                            "front": [24, 2, 34, 22],
+                            "back": [46, 2, 36, 22],
+                            "right": [36, 2, 34, 22],
+                            "left": [24, 2, 22, 22],
+                            "bottom": [34, 0, 44, 2],
+                            "top": [24, 2, 34, 0]
+                        }
+                    }
+                ]
+            },
+            "left": {
+                "origin": [-1, 11, 3],
+                "parent": "wingsstanding",
+                "cubes": [
+                    {
+                        "origin": [-1, 11, 3],
+                        "from": [-5, -9, 2],
+                        "size": [10, 20, 2],
+                        "rotate": [-4.98107, -0.43523, -9.9811],
+                        "uvs": {
+                            "front": [34, 2, 24, 22],
+                            "back": [36, 2, 46, 22],
+                            "right": [22, 2, 24, 22],
+                            "left": [34, 2, 36, 22],
+                            "bottom": [44, 0, 34, 2],
+                            "top": [34, 2, 24, 0]
+                        }
+                    }
+                ]
+            },
+            "wingsstanding": {
+                "origin": [1, 11, 3]
+            }
+        },
+        "texture": [64, 32]
+    }
+}

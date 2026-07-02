@@ -38,6 +38,12 @@ public class UICrowdBehaviorActionClip extends UIActionClip<CrowdBehaviorActionC
     private UITrackpad lookAroundTicks;
     private UITrackpad range;
     private UITrackpad pathRefresh;
+    private UITrackpad seed;
+    private UITrackpad areaX;
+    private UITrackpad areaY;
+    private UITrackpad areaZ;
+    private UITrackpad separation;
+    private UITrackpad maxStepHeight;
     private UIToggle crouch;
     private UIToggle zigZag;
     private UIToggle randomJump;
@@ -52,6 +58,13 @@ public class UICrowdBehaviorActionClip extends UIActionClip<CrowdBehaviorActionC
     private UIToggle lookBodyYaw;
     private UIToggle lookHeadYaw;
     private UIToggle lookHeadPitch;
+    private UITextbox enemyGroup;
+    private UITrackpad fightDamage;
+    private UITrackpad attackRate;
+    private UITrackpad engagementDistance;
+    private UITrackpad fightRadius;
+    private UITrackpad retargetTicks;
+    private UITrackpad fightRandomness;
     private UIToggle shoot;
     private UITrackpad shootRate;
     private UIItemStack shootItem;
@@ -105,6 +118,18 @@ public class UICrowdBehaviorActionClip extends UIActionClip<CrowdBehaviorActionC
         this.range.limit(this.clip.range).values(1D);
         this.pathRefresh = new UITrackpad((value) -> this.editor.editMultiple(this.clip.pathRefresh, (v) -> v.set(value.intValue())));
         this.pathRefresh.limit(this.clip.pathRefresh).integer();
+        this.seed = new UITrackpad((value) -> this.editor.editMultiple(this.clip.seed, (v) -> v.set(value.intValue())));
+        this.seed.integer();
+        this.areaX = new UITrackpad((value) -> this.editor.editMultiple(this.clip.areaX, (v) -> v.set(value.floatValue())));
+        this.areaX.limit(this.clip.areaX).values(0.25D, 0.05D, 1D);
+        this.areaY = new UITrackpad((value) -> this.editor.editMultiple(this.clip.areaY, (v) -> v.set(value.floatValue())));
+        this.areaY.limit(this.clip.areaY).values(0.25D, 0.05D, 1D);
+        this.areaZ = new UITrackpad((value) -> this.editor.editMultiple(this.clip.areaZ, (v) -> v.set(value.floatValue())));
+        this.areaZ.limit(this.clip.areaZ).values(0.25D, 0.05D, 1D);
+        this.separation = new UITrackpad((value) -> this.editor.editMultiple(this.clip.separation, (v) -> v.set(value.floatValue())));
+        this.separation.limit(this.clip.separation).values(0.05D, 0.01D, 0.25D);
+        this.maxStepHeight = new UITrackpad((value) -> this.editor.editMultiple(this.clip.maxStepHeight, (v) -> v.set(value.floatValue())));
+        this.maxStepHeight.limit(this.clip.maxStepHeight).values(0.05D, 0.01D, 0.1D);
         this.crouch = new UIToggle(IKey.constant("Crouch"), (b) -> this.editor.editMultiple(this.clip.crouch, (value) -> value.set(b.getValue())));
         this.zigZag = new UIToggle(IKey.constant("Zig zag"), (b) -> this.editor.editMultiple(this.clip.zigZag, (value) -> value.set(b.getValue())));
         this.randomJump = new UIToggle(IKey.constant("Jump"), (b) -> this.editor.editMultiple(this.clip.randomJump, (value) -> value.set(b.getValue())));
@@ -124,6 +149,19 @@ public class UICrowdBehaviorActionClip extends UIActionClip<CrowdBehaviorActionC
         this.lookBodyYaw = new UIToggle(IKey.constant("Body yaw"), (b) -> this.editor.editMultiple(this.clip.lookBodyYaw, (value) -> value.set(b.getValue())));
         this.lookHeadYaw = new UIToggle(IKey.constant("Head yaw"), (b) -> this.editor.editMultiple(this.clip.lookHeadYaw, (value) -> value.set(b.getValue())));
         this.lookHeadPitch = new UIToggle(IKey.constant("Pitch"), (b) -> this.editor.editMultiple(this.clip.lookHeadPitch, (value) -> value.set(b.getValue())));
+        this.enemyGroup = new UITextbox(128, (text) -> this.editor.editMultiple(this.clip.enemyGroup, (value) -> value.set(text)));
+        this.fightDamage = new UITrackpad((value) -> this.editor.editMultiple(this.clip.fightDamage, (v) -> v.set(value.floatValue())));
+        this.fightDamage.limit(this.clip.fightDamage).values(0.25D, 0.05D, 1D);
+        this.attackRate = new UITrackpad((value) -> this.editor.editMultiple(this.clip.attackRate, (v) -> v.set(value.floatValue())));
+        this.attackRate.limit(this.clip.attackRate).values(0.05D, 0.01D, 0.25D);
+        this.engagementDistance = new UITrackpad((value) -> this.editor.editMultiple(this.clip.engagementDistance, (v) -> v.set(value.floatValue())));
+        this.engagementDistance.limit(this.clip.engagementDistance).values(0.05D, 0.01D, 0.25D);
+        this.fightRadius = new UITrackpad((value) -> this.editor.editMultiple(this.clip.fightRadius, (v) -> v.set(value.floatValue())));
+        this.fightRadius.limit(this.clip.fightRadius).values(0.25D, 0.05D, 1D);
+        this.retargetTicks = new UITrackpad((value) -> this.editor.editMultiple(this.clip.retargetTicks, (v) -> v.set(value.intValue())));
+        this.retargetTicks.limit(this.clip.retargetTicks).integer();
+        this.fightRandomness = new UITrackpad((value) -> this.editor.editMultiple(this.clip.fightRandomness, (v) -> v.set(value.floatValue())));
+        this.fightRandomness.limit(this.clip.fightRandomness).values(0.1D, 0.01D, 0.5D);
         this.shoot = new UIToggle(IKey.constant("Shoot"), (b) -> this.editor.editMultiple(this.clip.shoot, (value) -> value.set(b.getValue())));
         this.shootRate = new UITrackpad((value) -> this.editor.editMultiple(this.clip.shootRate, (v) -> v.set(value.floatValue())));
         this.shootRate.limit(this.clip.shootRate).values(0.05D, 0.01D, 0.25D);
@@ -162,7 +200,8 @@ public class UICrowdBehaviorActionClip extends UIActionClip<CrowdBehaviorActionC
             this.section("Crowd",
                 this.row("Tag", this.crowdTag),
                 this.row("Target", this.target),
-                this.row("Preset", this.mode)
+                this.row("Preset", this.mode),
+                this.row("Seed", this.seed)
             ),
             this.section("Movement",
                 UI.row(2, this.pause, this.sprint),
@@ -174,7 +213,14 @@ public class UICrowdBehaviorActionClip extends UIActionClip<CrowdBehaviorActionC
                 this.row("Wander", this.wanderInterval),
                 this.row("Pause", this.lookAroundTicks),
                 this.row("Range", this.range),
-                this.row("Path", this.pathRefresh)
+                this.row("Path", this.pathRefresh),
+                this.row("Spacing", this.separation),
+                this.row("Soft step", this.maxStepHeight)
+            ),
+            this.section("Action Area",
+                this.row("Area X", this.areaX),
+                this.row("Area Y", this.areaY),
+                this.row("Area Z", this.areaZ)
             ),
             this.section("Performance",
                 UI.row(2, this.crouch, this.zigZag),
@@ -189,6 +235,15 @@ public class UICrowdBehaviorActionClip extends UIActionClip<CrowdBehaviorActionC
                 UI.row(2, this.lookHeadYaw, this.lookHeadPitch),
                 this.row("Ease", this.lookEase),
                 this.row("Head limit", this.headYawLimit)
+            ),
+            this.section("Fight",
+                this.row("Enemy group", this.enemyGroup),
+                this.row("Damage", this.fightDamage),
+                this.row("Attack rate", this.attackRate),
+                this.row("Engage", this.engagementDistance),
+                this.row("Radius", this.fightRadius),
+                this.row("Retarget", this.retargetTicks),
+                this.row("Random", this.fightRandomness)
             ),
             this.section("Shoot",
                 this.shoot,
@@ -231,6 +286,12 @@ public class UICrowdBehaviorActionClip extends UIActionClip<CrowdBehaviorActionC
         this.lookAroundTicks.setValue(this.clip.lookAroundTicks.get());
         this.range.setValue(this.clip.range.get());
         this.pathRefresh.setValue(this.clip.pathRefresh.get());
+        this.seed.setValue(this.clip.seed.get());
+        this.areaX.setValue(this.clip.areaX.get());
+        this.areaY.setValue(this.clip.areaY.get());
+        this.areaZ.setValue(this.clip.areaZ.get());
+        this.separation.setValue(this.clip.separation.get());
+        this.maxStepHeight.setValue(this.clip.maxStepHeight.get());
         this.crouch.setValue(this.clip.crouch.get());
         this.zigZag.setValue(this.clip.zigZag.get());
         this.randomJump.setValue(this.clip.randomJump.get());
@@ -245,6 +306,13 @@ public class UICrowdBehaviorActionClip extends UIActionClip<CrowdBehaviorActionC
         this.lookBodyYaw.setValue(this.clip.lookBodyYaw.get());
         this.lookHeadYaw.setValue(this.clip.lookHeadYaw.get());
         this.lookHeadPitch.setValue(this.clip.lookHeadPitch.get());
+        this.enemyGroup.setText(this.clip.enemyGroup.get());
+        this.fightDamage.setValue(this.clip.fightDamage.get());
+        this.attackRate.setValue(this.clip.attackRate.get());
+        this.engagementDistance.setValue(this.clip.engagementDistance.get());
+        this.fightRadius.setValue(this.clip.fightRadius.get());
+        this.retargetTicks.setValue(this.clip.retargetTicks.get());
+        this.fightRandomness.setValue(this.clip.fightRandomness.get());
         this.shoot.setValue(this.clip.shoot.get());
         this.shootRate.setValue(this.clip.shootRate.get());
         this.shootItem.setStack(this.clip.shootItem.get());

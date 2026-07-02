@@ -194,6 +194,8 @@ public class UIKeyframes extends UIElement
         /* Keys */
         IKey category = UIKeys.KEYFRAMES_KEYS_CATEGORY;
         Supplier<Boolean> canModify = () -> !this.scaling;
+        Supplier<Boolean> canCopyKeyframes = () -> canModify.get() && this.copyPasteController.canCopy();
+        Supplier<Boolean> canPasteKeyframes = () -> canModify.get() && this.copyPasteController.canPaste();
 
         this.keys().register(Keys.KEYFRAMES_MAXIMIZE, this::resetView).inside().category(category);
         this.keys().register(Keys.KEYFRAMES_SELECT_ALL, () -> this.currentGraph.selectAll()).inside().category(category).active(canModify);
@@ -203,13 +205,13 @@ public class UIKeyframes extends UIElement
         this.keys().register(Keys.COPY, () ->
         {
             if (this.copyPasteController.copy()) UIUtils.playClick();
-        }).inside().category(category);
+        }).inside().category(category).active(canCopyKeyframes);
         this.keys().register(Keys.PASTE, () ->
         {
             UIContext context = this.getContext();
 
             if (this.copyPasteController.paste(context.mouseX, context.mouseY)) UIUtils.playClick();
-        }).inside().category(category).active(canModify);
+        }).inside().category(category).active(canPasteKeyframes);
         this.keys().register(Keys.PRESETS, () ->
         {
             UIContext context = this.getContext();
@@ -311,6 +313,7 @@ public class UIKeyframes extends UIElement
             }
 
             sheet.channel.postNotify();
+            sheet.mirrorSelectedValuesToSiblings();
         }
     }
 
@@ -1214,6 +1217,14 @@ public class UIKeyframes extends UIElement
         this.dragging = -1;
 
         return super.subMouseReleased(context);
+    }
+
+    public void clearInteractionState()
+    {
+        this.navigating = false;
+        this.selecting = false;
+        this.dragging = -1;
+        this.draggingData = null;
     }
 
     @Override

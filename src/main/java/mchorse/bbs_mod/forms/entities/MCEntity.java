@@ -656,10 +656,35 @@ public class MCEntity implements IEntity
                 living.clearActiveItem();
             }
 
+            if (living instanceof LivingEntityAccessor accessor)
+            {
+                accessor.bbs$setLivingFlag(1, false);
+                accessor.bbs$setActiveItemStack(ItemStack.EMPTY);
+                accessor.bbs$setItemUseTimeLeft(0);
+            }
+
             return;
         }
 
         Hand hand = handIndex == 1 ? Hand.OFF_HAND : Hand.MAIN_HAND;
+        ItemStack held = living.getStackInHand(hand);
+
+        if (held == null || held.isEmpty())
+        {
+            if (living.isUsingItem())
+            {
+                living.clearActiveItem();
+            }
+
+            if (living instanceof LivingEntityAccessor accessor)
+            {
+                accessor.bbs$setLivingFlag(1, false);
+                accessor.bbs$setActiveItemStack(ItemStack.EMPTY);
+                accessor.bbs$setItemUseTimeLeft(0);
+            }
+
+            return;
+        }
 
         /* Start a use if we're not already using one — setCurrentHand
          * is idempotent (no-op when isUsingItem() is already true), and
@@ -667,8 +692,13 @@ public class MCEntity implements IEntity
          * from the actor's currently-held item. Required for the
          * renderer to know WHICH item the actor is using; we can't fake
          * that with field access alone. */
-        if (!living.isUsingItem())
+        if (!living.isUsingItem() || living.getActiveHand() != hand)
         {
+            if (living.isUsingItem())
+            {
+                living.clearActiveItem();
+            }
+
             living.setCurrentHand(hand);
         }
 
@@ -679,15 +709,14 @@ public class MCEntity implements IEntity
          * differences between record and playback). */
         if (living instanceof LivingEntityAccessor accessor)
         {
-            ItemStack active = accessor.bbs$getActiveItemStack();
+            accessor.bbs$setLivingFlag(1, true);
+            accessor.bbs$setLivingFlag(2, hand == Hand.OFF_HAND);
+            accessor.bbs$setActiveItemStack(held);
 
-            if (active != null && !active.isEmpty())
-            {
-                int maxUseTime = active.getMaxUseTime();
-                int useTimeLeft = Math.max(0, maxUseTime - useTime);
+            int maxUseTime = held.getMaxUseTime();
+            int useTimeLeft = Math.max(0, maxUseTime - useTime);
 
-                accessor.bbs$setItemUseTimeLeft(useTimeLeft);
-            }
+            accessor.bbs$setItemUseTimeLeft(useTimeLeft);
         }
     }
 

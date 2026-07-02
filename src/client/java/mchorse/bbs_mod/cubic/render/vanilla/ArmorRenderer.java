@@ -39,9 +39,15 @@ public class ArmorRenderer
         this.armorTrimsAtlas = bakery.getAtlas(TexturedRenderLayers.ARMOR_TRIMS_ATLAS_TEXTURE);
     }
 
-    public void renderArmorSlot(MatrixStack matrices, VertexConsumerProvider vertexConsumers, IEntity entity, EquipmentSlot armorSlot, ArmorType type, int light)
+    public void renderArmorSlot(MatrixStack matrices, VertexConsumerProvider vertexConsumers, IEntity entity, EquipmentSlot armorSlot, ArmorType type, int light, float tickDelta)
     {
         ItemStack itemStack = entity.getEquipmentStack(armorSlot);
+
+        if (itemStack == null || itemStack.isEmpty())
+        {
+            return;
+        }
+
         Item item = itemStack.getItem();
 
         if (item instanceof ArmorItem armorItem)

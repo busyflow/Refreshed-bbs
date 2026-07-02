@@ -127,7 +127,13 @@ public abstract class UIKeyframeFactory <T> extends UIElement
         {
             for (UIKeyframeSheet sheet : this.editor.getGraph().getSheets())
             {
+                if (sheet.locked)
+                {
+                    continue;
+                }
+
                 for (Keyframe kf : sheet.selection.getSelected()) kf.setColor(new Color().set(c));
+                sheet.mirrorSelectedExtrasToSiblings();
             }
         });
         this.color.setColor(keyframe.getColor() == null ? 0 : keyframe.getColor().getRGBColor());
@@ -138,7 +144,13 @@ public abstract class UIKeyframeFactory <T> extends UIElement
             {
                 for (UIKeyframeSheet sheet : this.editor.getGraph().getSheets())
                 {
+                    if (sheet.locked)
+                    {
+                        continue;
+                    }
+
                     for (Keyframe kf : sheet.selection.getSelected()) kf.setColor(null);
+                    sheet.mirrorSelectedExtrasToSiblings();
                 }
 
                 this.color.setColor(0);
@@ -159,10 +171,17 @@ public abstract class UIKeyframeFactory <T> extends UIElement
                     {
                         for (UIKeyframeSheet sheet : this.editor.getGraph().getSheets())
                         {
+                            if (sheet.locked)
+                            {
+                                continue;
+                            }
+
                             for (Keyframe kf : sheet.selection.getSelected())
                             {
                                 kf.setShape(shape);
                             }
+
+                            sheet.mirrorSelectedExtrasToSiblings();
                         }
                     });
                 }
@@ -182,6 +201,9 @@ public abstract class UIKeyframeFactory <T> extends UIElement
         this.tick.setValue(TimeUtils.toTime(keyframe.getTick()));
         this.duration.setValue(TimeUtils.toTime(keyframe.getDuration()));
     }
+
+    public void clearInteractionState()
+    {}
 
     /**
      * Spawn the interpolation context menu at the active mouse position.

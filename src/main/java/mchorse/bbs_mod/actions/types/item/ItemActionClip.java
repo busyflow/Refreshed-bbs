@@ -44,6 +44,12 @@ public abstract class ItemActionClip extends ActionClip
         return entity.getCommandTags().contains(REPLAY_ITEM_TAG);
     }
 
+    protected static boolean isReplayItem(ItemEntity entity, Film film)
+    {
+        return entity.getCommandTags().contains(REPLAY_ITEM_TAG)
+            && (film == null || entity.getCommandTags().contains(getFilmItemTag(film)) || !hasTagWithPrefix(entity, REPLAY_ITEM_FILM_TAG_PREFIX));
+    }
+
     protected static boolean isReplayItem(ItemEntity entity, Film film, Replay replay)
     {
         return entity.getCommandTags().contains(REPLAY_ITEM_TAG)

@@ -498,7 +498,7 @@ public class UIReplaysEditor extends UIElement {
                     context.batcher.box(area.x, area.y, area.ex(), area.ey(), UIKeyframes.RULER_COLOR);
 
                     /* Active tab indicator: accent bar on the LEFT edge of the active icon. */
-                    UIIcon activeIcon = this.tabButtons.get(this.category);
+                    UIIcon activeIcon = this.actionsMode ? null : this.tabButtons.get(this.category);
 
                     if (activeIcon != null && activeIcon.getParent() != null) {
                         int color = BBSSettings.primaryColor.get();
@@ -558,7 +558,22 @@ public class UIReplaysEditor extends UIElement {
     }
 
     private void setCategory(ReplayCategory c) {
+        boolean changed = this.category != c;
+
         this.category = c;
+
+        if (this.actionsMode)
+        {
+            this.setActionsMode(false);
+        }
+
+        if (!changed && this.keyframeEditor != null)
+        {
+            this.updateActionsToggleState();
+
+            return;
+        }
+
         this.updateChannelsList();
     }
 
@@ -918,6 +933,20 @@ public class UIReplaysEditor extends UIElement {
                         ModelForm poseModelForm = sheetForm instanceof ModelForm m ? m : modelForm;
                         menu.action(Icons.LIMB, UIKeys.FILM_REPLAY_CONTEXT_POSES_TO_LIMBS, () -> {
                             UIReplaysEditorUtils.posesToLimbTracks(this.replay, sheet, poseModelForm);
+
+                            sheet.selection.removeSelected();
+                            this.updateChannelsList();
+                        });
+                    }
+
+                    boolean isLimbTrack
+                            = sheet != null
+                            && sheet.channel.getFactory() == KeyframeFactories.POSE_TRANSFORM
+                            && PerLimbService.isPoseBoneChannel(sheet.id);
+
+                    if (isLimbTrack && sheet.selection.hasAny()) {
+                        menu.action(Icons.POSE, UIKeys.FILM_REPLAY_CONTEXT_LIMBS_TO_POSE, () -> {
+                            UIReplaysEditorUtils.limbTracksToPose(this.replay, sheet);
 
                             sheet.selection.removeSelected();
                             this.updateChannelsList();
@@ -1548,11 +1577,14 @@ public class UIReplaysEditor extends UIElement {
     {
         if (this.actionsMode == actionsMode)
         {
+            this.updateActionsToggleState();
+
             return;
         }
 
         this.actionsMode = actionsMode;
         this.updateTimelineModeVisibility();
+        this.updateActionsToggleState();
     }
 
     private void updateTimelineModeVisibility()
@@ -1570,6 +1602,16 @@ public class UIReplaysEditor extends UIElement {
             this.actionTimeline.setVisible((this.timelineVisible || this.propertiesVisible) && this.actionsMode);
             this.actionTimeline.setTimelineVisible(this.timelineVisible && this.actionsMode);
             this.actionTimeline.setPropertiesVisible(this.propertiesVisible && this.actionsMode);
+        }
+
+        this.updateActionsToggleState();
+    }
+
+    private void updateActionsToggleState()
+    {
+        if (this.actionsToggle != null)
+        {
+            this.actionsToggle.active(this.actionsMode);
         }
     }
 
@@ -1662,20 +1704,19 @@ public class UIReplaysEditor extends UIElement {
                 return true;
             }
 
-            /* The original's first position keyframe is the translation
-             * anchor. If the channel has no keyframes (rare: shouldn't
-             * normally happen for a usable replay) fall back to the
-             * interpolated value at frame 0 so we still get something
-             * sensible to subtract. */
-            double ox = firstKeyframeValue(source.keyframes.x);
-            double oy = firstKeyframeValue(source.keyframes.y);
-            double oz = firstKeyframeValue(source.keyframes.z);
+            /* Duplicate from the source's current visible position, not its
+             * first recorded keyframe, so the clicked point becomes exactly
+             * where the replay appears under the playhead. */
+            int tick = this.filmPanel.getCursor();
+            double ox = source.keyframes.x.interpolate(tick);
+            double oy = source.keyframes.y.interpolate(tick);
+            double oz = source.keyframes.z.interpolate(tick);
 
             double tx = hit.getPos().x - ox;
             double ty = hit.getPos().y - oy;
             double tz = hit.getPos().z - oz;
 
-            Replay copy = this.film.replays.addReplay();
+            Replay copy = new Replay(String.valueOf(this.film.replays.getList().size()));
             copy.copy(source);
 
             translateKeyframeChannel(copy.keyframes.x, tx);
@@ -1688,6 +1729,11 @@ public class UIReplaysEditor extends UIElement {
             ensureKeyframe(copy.keyframes.x, hit.getPos().x);
             ensureKeyframe(copy.keyframes.y, hit.getPos().y);
             ensureKeyframe(copy.keyframes.z, hit.getPos().z);
+
+            this.film.replays.preNotify();
+            this.film.replays.add(copy);
+            this.film.replays.sync();
+            this.film.replays.postNotify();
 
             this.replaysList.replays.refreshReplayList();
             this.setReplay(copy, true, false);
@@ -1860,28 +1906,17 @@ public class UIReplaysEditor extends UIElement {
                 UIReplaysEditorUtils.pickForm(this.keyframeEditor, this.filmPanel, form, bone, insert));
     }
 
+    public void clearPendingViewportPick()
+    {
+        this.pendingPick = null;
+    }
+
     /* ------------------------------------------------------------------ *
      * Duplicator-tool helpers. Kept package-private so the (small, focused)
      * keyframe-translation logic lives next to the click handler that uses
      * it without bloating Replay or KeyframeChannel with editor-specific
      * conveniences.
      * ------------------------------------------------------------------ */
-
-    /** First keyframe's value, or 0 when the channel has none. Used as the
-     *  translation anchor for the duplicator. */
-    private static double firstKeyframeValue(KeyframeChannel<Double> channel)
-    {
-        java.util.List<Keyframe<Double>> all = channel.getKeyframes();
-
-        if (all == null || all.isEmpty())
-        {
-            return 0D;
-        }
-
-        Double v = all.get(0).getValue();
-
-        return v == null ? 0D : v;
-    }
 
     /** Add {@code delta} to every keyframe value in the channel in-place.
      *  Empty channels are left alone — see {@link #ensureKeyframe}. */
@@ -1974,7 +2009,11 @@ public class UIReplaysEditor extends UIElement {
          * paint a primary fill when actions mode is active, or a subtle tint on hover. */
         if (this.actionsMode)
         {
-            this.actionsToggle.area.render(context.batcher, BBSSettings.primaryColor(Colors.A100));
+            int color = BBSSettings.primaryColor.get();
+            Area area = this.actionsToggle.area;
+
+            context.batcher.box(area.x, area.y, area.x + 2, area.ey(), Colors.A100 | color);
+            context.batcher.box(area.x + 2, area.y, area.ex(), area.ey(), Colors.A75 | color);
         }
         else if (this.actionsToggle.area.isInside(context.mouseX, context.mouseY))
         {

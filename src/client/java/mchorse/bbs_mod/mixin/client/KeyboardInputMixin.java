@@ -42,11 +42,8 @@ public class KeyboardInputMixin
             input.jumping = Window.isKeyPressed(GLFW.GLFW_KEY_SPACE);
             input.sneaking = Window.isKeyPressed(GLFW.GLFW_KEY_LEFT_SHIFT);
 
-            if (slowDown)
-            {
-                input.movementSideways *= slowDownFactor;
-                input.movementForward *= slowDownFactor;
-            }
+            /* Actor control is direct replay-body control. Vanilla use-item
+             * slowdown can stick while the BBS dashboard owns input focus. */
         }
     }
 }

@@ -130,6 +130,17 @@ public class UIAnchorKeyframeFactory extends UIKeyframeFactory<Anchor>
         this.scroll.add(this.actor, this.attachment, this.translate, this.scale, this.transform);
     }
 
+    @Override
+    public void clearInteractionState()
+    {
+        super.clearInteractionState();
+
+        if (this.transform != null && this.transform.isEditing())
+        {
+            this.transform.acceptChanges();
+        }
+    }
+
     private void displayActors()
     {
         UIFilmPanel panel = this.getPanel();

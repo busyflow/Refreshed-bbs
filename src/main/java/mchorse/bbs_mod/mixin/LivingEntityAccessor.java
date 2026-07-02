@@ -56,4 +56,18 @@ public interface LivingEntityAccessor
 
     @Invoker("getHandSwingDuration")
     int bbs$getHandSwingDuration();
+
+    /**
+     * Flips a bit in the {@code LIVING_FLAGS} data tracker. Bit {@code 1} is
+     * the "using item" flag that {@link LivingEntity#isUsingItem()} reads, and
+     * bit {@code 2} selects the active hand ({@link LivingEntity#getActiveHand()}).
+     *
+     * <p>Setting {@code activeItemStack} alone is NOT enough to make
+     * {@code isUsingItem()} return true — the first-person renderer (and item
+     * model predicates like the crossbow {@code pull}/{@code pulling}) gate on
+     * the data-tracker flag, so we have to set it directly when replaying the
+     * local player's hands.
+     */
+    @Invoker("setLivingFlag")
+    void bbs$setLivingFlag(int mask, boolean value);
 }

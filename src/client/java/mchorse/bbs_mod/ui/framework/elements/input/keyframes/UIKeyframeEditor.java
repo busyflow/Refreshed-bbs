@@ -135,6 +135,19 @@ public class UIKeyframeEditor extends UIElement
         }
     }
 
+    public void clearInteractionState()
+    {
+        if (this.view != null)
+        {
+            this.view.clearInteractionState();
+        }
+
+        if (this.editor != null)
+        {
+            this.editor.clearInteractionState();
+        }
+    }
+
     public void setChannel(KeyframeChannel channel, int color)
     {
         this.view.removeAllSheets();

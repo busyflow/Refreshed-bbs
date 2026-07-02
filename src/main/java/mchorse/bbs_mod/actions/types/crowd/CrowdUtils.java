@@ -10,8 +10,11 @@ import net.minecraft.util.math.MathHelper;
 import net.minecraft.util.math.Vec3d;
 import net.minecraft.world.World;
 
+import java.nio.charset.StandardCharsets;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 import java.util.WeakHashMap;
 import java.util.concurrent.atomic.AtomicInteger;
 
@@ -19,6 +22,7 @@ public class CrowdUtils
 {
     public static final String INTERNAL_TAG = "bbs_crowd";
     public static final String RUN_TAG_PREFIX = "bbs_crowd_run_";
+    public static final String INDEX_TAG_PREFIX = "bbs_crowd_index_";
 
     private static final AtomicInteger RUN_COUNTER = new AtomicInteger();
     private static final Map<Film, String> RUN_TAGS = new WeakHashMap<>();
@@ -45,9 +49,19 @@ public class CrowdUtils
 
     public static void tag(Entity entity, Film film, String crowdTag)
     {
+        tag(entity, film, crowdTag, -1);
+    }
+
+    public static void tag(Entity entity, Film film, String crowdTag, int index)
+    {
         entity.addCommandTag(INTERNAL_TAG);
         entity.addCommandTag(getRunTag(film));
         entity.addCommandTag(crowdTag(crowdTag));
+
+        if (index >= 0)
+        {
+            entity.addCommandTag(INDEX_TAG_PREFIX + index);
+        }
     }
 
     public static boolean hasTags(Entity entity, Film film, String crowdTag)
@@ -62,7 +76,13 @@ public class CrowdUtils
         double r = Math.max(8D, range);
         Box box = Box.of(center, r * 2D, Math.max(16D, r), r * 2D);
 
-        return world.getEntitiesByClass(LivingEntity.class, box, (entity) -> hasTags(entity, film, crowdTag));
+        List<LivingEntity> entities = world.getEntitiesByClass(LivingEntity.class, box, (entity) -> hasTags(entity, film, crowdTag));
+
+        entities.sort(Comparator
+            .comparingInt(CrowdUtils::entityIndex)
+            .thenComparingInt(Entity::getId));
+
+        return entities;
     }
 
     public static void removeCrowd(ServerWorld world, Film film, String crowdTag)
@@ -245,6 +265,60 @@ public class CrowdUtils
         }
     }
 
+    public static int entityIndex(Entity entity)
+    {
+        for (String tag : entity.getCommandTags())
+        {
+            if (tag.startsWith(INDEX_TAG_PREFIX))
+            {
+                try
+                {
+                    return Integer.parseInt(tag.substring(INDEX_TAG_PREFIX.length()));
+                }
+                catch (NumberFormatException e)
+                {}
+            }
+        }
+
+        return Math.floorMod(entity.getUuid().hashCode(), 1000000);
+    }
+
+    public static UUID deterministicUuid(Film film, String crowdTag, int seed, int index)
+    {
+        String filmId = film == null ? "unknown" : film.getId();
+        String key = filmId + "|" + crowdTag(crowdTag) + "|" + seed + "|" + index;
+
+        return UUID.nameUUIDFromBytes(key.getBytes(StandardCharsets.UTF_8));
+    }
+
+    public static int entitySeed(Entity entity, int seed, int salt)
+    {
+        return hash(seed ^ entityIndex(entity) * 0x9e3779b9 ^ salt);
+    }
+
+    public static double randomUnit(int seed, int step, int salt)
+    {
+        return (hash(seed ^ step * 0x632be5ab ^ salt) & 0x00ffffff) / (double) 0x01000000;
+    }
+
+    public static double randomSigned(int seed, int step, int salt)
+    {
+        return randomUnit(seed, step, salt) * 2D - 1D;
+    }
+
+    public static int hash(int value)
+    {
+        int hash = value;
+
+        hash ^= hash >>> 16;
+        hash *= 0x7feb352d;
+        hash ^= hash >>> 15;
+        hash *= 0x846ca68b;
+        hash ^= hash >>> 16;
+
+        return hash;
+    }
+
     public static Vec3d personalOffset(LivingEntity mob, double spacing)
     {
         if (spacing <= 0D)
@@ -252,7 +326,7 @@ public class CrowdUtils
             return Vec3d.ZERO;
         }
 
-        int hash = mob.getUuid().hashCode();
+        int hash = entitySeed(mob, 0, 0x51f15e);
         double angle = (hash & 0xffff) / 65535D * Math.PI * 2D;
         double ring = 0.4D + ((hash >>> 16) & 0x7) / 7D;
         double radius = spacing * ring;

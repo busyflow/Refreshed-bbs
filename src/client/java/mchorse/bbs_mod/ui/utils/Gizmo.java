@@ -533,6 +533,11 @@ public class Gizmo
 
     public void stop()
     {
+        if (this.currentTransform != null && !this.currentTransform.shouldStopGizmo())
+        {
+            return;
+        }
+
         this.index = -1;
 
         if (this.currentTransform != null)

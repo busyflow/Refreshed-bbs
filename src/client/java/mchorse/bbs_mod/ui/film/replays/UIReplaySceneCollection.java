@@ -274,6 +274,31 @@ public class UIReplaySceneCollection extends UIReplayList
     @Override
     public boolean subMouseClicked(UIContext context)
     {
+        /* Middle-click anywhere on a group (the folder header name itself OR
+         * one of its member rows) collapses that group, so it works directly
+         * over the group name without scrolling to the arrow. */
+        if (context.mouseButton == 2 && this.area.isInside(context))
+        {
+            int index = this.getHoveredIndex(context);
+
+            if (index >= 0 && index < this.list.size())
+            {
+                ReplayListEntry entry = this.list.get(index);
+                String category = entry.isFolder()
+                    ? entry.folderName
+                    : (entry.isReplay() && entry.replay != null ? entry.replay.category.get() : null);
+                String normalized = category == null ? "" : Replay.normalizeCategory(category);
+
+                if (!normalized.isEmpty() && !this.collapsedCategories.contains(normalized))
+                {
+                    this.collapsedCategories.add(normalized);
+                    this.refreshReplayList();
+
+                    return true;
+                }
+            }
+        }
+
         if (context.mouseButton == 0 && this.area.isInside(context))
         {
             int index = this.getHoveredIndex(context);

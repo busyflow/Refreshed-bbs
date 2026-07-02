@@ -469,6 +469,11 @@ public class UIPropTransform extends UITransform
         return this.editing;
     }
 
+    public boolean hasActiveGizmoModifier()
+    {
+        return this.editing;
+    }
+
     public Axis getAxis()
     {
         return this.axis;
@@ -2150,6 +2155,11 @@ public class UIPropTransform extends UITransform
         this.setTransform(this.transform);
     }
 
+    public boolean shouldStopGizmo()
+    {
+        return true;
+    }
+
     public void rejectChanges()
     {
         this.disable();
@@ -2840,6 +2850,24 @@ public class UIPropTransform extends UITransform
         this.fineLastX = mouseX;
         this.fineLastY = mouseY;
         this.fineHasLast = true;
+    }
+
+    protected void reanchorEditingDrag(UIContext context)
+    {
+        if (!this.editing || context == null || this.transform == null)
+        {
+            return;
+        }
+
+        this.cache.copy(this.transform);
+        this.lastX = context.mouseX;
+        this.lastY = context.mouseY;
+        this.resetFineCursor(context.mouseX, context.mouseY);
+
+        if (this.useRayDrag())
+        {
+            this.beginRayDrag(context.mouseX, context.mouseY);
+        }
     }
 
     private int fineX(int mouseX)

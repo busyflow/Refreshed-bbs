@@ -64,6 +64,11 @@ public class UICopyPasteController
 
     public boolean copy()
     {
+        if (!this.canCopy())
+        {
+            return false;
+        }
+
         MapType type = this.supplier.get();
 
         if (type != null)
@@ -76,6 +81,11 @@ public class UICopyPasteController
 
     public boolean paste(int mouseX, int mouseY)
     {
+        if (!this.canPaste())
+        {
+            return false;
+        }
+
         MapType type = Window.getClipboardMap(this.copyPrefix);
 
         if (type != null)
@@ -93,6 +103,11 @@ public class UICopyPasteController
 
     public boolean canCopy()
     {
+        if (this.supplier == null)
+        {
+            return false;
+        }
+
         if (this.canCopy != null && !this.canCopy.get())
         {
             return false;
@@ -103,6 +118,11 @@ public class UICopyPasteController
 
     public boolean canPaste()
     {
+        if (this.consumer == null)
+        {
+            return false;
+        }
+
         if (!this.canPreviewPresets())
         {
             return false;

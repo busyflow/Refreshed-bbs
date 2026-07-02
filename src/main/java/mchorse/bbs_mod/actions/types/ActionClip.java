@@ -5,6 +5,7 @@ import mchorse.bbs_mod.film.Film;
 import mchorse.bbs_mod.film.replays.Replay;
 import mchorse.bbs_mod.film.replays.ReplayKeyframes;
 import mchorse.bbs_mod.forms.entities.IEntity;
+import mchorse.bbs_mod.forms.entities.MCEntity;
 import mchorse.bbs_mod.settings.values.numeric.ValueInt;
 import mchorse.bbs_mod.utils.clips.Clip;
 import net.minecraft.entity.LivingEntity;
@@ -80,13 +81,39 @@ public abstract class ActionClip extends Clip
     protected void applyPositionRotation(SuperFakePlayer player, Replay replay, int tick)
     {
         ReplayKeyframes keyframes = replay.keyframes;
+        float yawHead = keyframes.headYaw.interpolate(tick).floatValue();
 
         player.setPosition(keyframes.x.interpolate(tick), keyframes.y.interpolate(tick), keyframes.z.interpolate(tick));
-        player.setYaw(keyframes.yaw.interpolate(tick).floatValue());
-        player.setHeadYaw(keyframes.headYaw.interpolate(tick).floatValue());
+        player.setYaw(yawHead);
+        player.setHeadYaw(yawHead);
         player.setBodyYaw(keyframes.bodyYaw.interpolate(tick).floatValue());
         player.setPitch(keyframes.pitch.interpolate(tick).floatValue());
         player.setStackInHand(Hand.MAIN_HAND, keyframes.mainHand.interpolate(tick, ItemStack.EMPTY).copy());
         player.setStackInHand(Hand.OFF_HAND, keyframes.offHand.interpolate(tick, ItemStack.EMPTY).copy());
+        player.getInventory().selectedSlot = keyframes.getSelectedSlotAt(tick, player.getInventory().selectedSlot);
+        this.applyRecordedUseState(player, replay, tick);
+    }
+
+    private void applyRecordedUseState(SuperFakePlayer player, Replay replay, int tick)
+    {
+        MCEntity entity = new MCEntity(player);
+        ReplayKeyframes keyframes = replay.keyframes;
+
+        if (!keyframes.isUsingItem.isEmpty())
+        {
+            boolean usingNow = keyframes.isUsingItem.interpolate(tick).doubleValue() > 0.5D;
+            int handIndex = (int) Math.round(keyframes.usingHand.interpolate(tick).doubleValue());
+            int useTimeTicks = (int) Math.round(keyframes.useTime.interpolate(tick).doubleValue());
+
+            entity.setItemUseState(usingNow, handIndex, useTimeTicks);
+        }
+
+        if (!keyframes.handSwingTicks.isEmpty())
+        {
+            int swingTicks = (int) Math.round(keyframes.handSwingTicks.interpolate(tick).doubleValue());
+            int handIndex = (int) Math.round(keyframes.swingHand.interpolate(tick).doubleValue());
+
+            entity.setHandSwingState(swingTicks > 0, swingTicks, handIndex);
+        }
     }
 }

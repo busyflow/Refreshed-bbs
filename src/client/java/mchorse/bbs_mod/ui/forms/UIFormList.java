@@ -8,6 +8,7 @@ import mchorse.bbs_mod.forms.FormUtilsClient;
 import mchorse.bbs_mod.forms.categories.FormCategory;
 import mchorse.bbs_mod.forms.categories.UserFormCategory;
 import mchorse.bbs_mod.forms.forms.Form;
+import mchorse.bbs_mod.graphics.window.Window;
 import mchorse.bbs_mod.ui.Keys;
 import mchorse.bbs_mod.ui.UIKeys;
 import mchorse.bbs_mod.ui.forms.categories.UIFormCategory;
@@ -29,6 +30,12 @@ import java.util.List;
 
 public class UIFormList extends UIElement
 {
+    private static final int DRAG_START_DISTANCE_SQ = 144;
+    private static final int DRAG_PREVIEW_SIZE = 48;
+    private static final int AUTO_SCROLL_EDGE = 42;
+    private static final int AUTO_SCROLL_MAX_STEP = 18;
+    private static final long COLLAPSED_HOVER_EXPAND_MS = 550L;
+
     public IUIFormList palette;
 
     public UIScrollView forms;
@@ -55,6 +62,10 @@ public class UIFormList extends UIElement
     private int dragStartMouseY;
     private long dragStartTime;
     private boolean dragActive;
+    private float dragPreviewX;
+    private float dragPreviewY;
+    private UIFormCategory dragHoverTarget;
+    private long dragHoverStarted;
 
     public UIFormList(IUIFormList palette)
     {
@@ -76,6 +87,14 @@ public class UIFormList extends UIElement
         this.add(this.forms, this.bar);
 
         this.search.keys().register(Keys.FORMS_FOCUS, this::focusSearch);
+        this.keys().register(Keys.COPY, this::copySelectedForm)
+            .inside()
+            .label(UIKeys.FORMS_CATEGORIES_CONTEXT_COPY_FORM)
+            .active(() -> this.getSelected() != null);
+        this.keys().register(Keys.PASTE, this::pasteClipboardForm)
+            .inside()
+            .label(UIKeys.FORMS_CATEGORIES_CONTEXT_PASTE_FORM)
+            .active(this::canPasteClipboardForm);
 
         this.markContainer();
         this.setupForms(BBSModClient.getFormCategories());
@@ -201,6 +220,66 @@ public class UIFormList extends UIElement
         }
     }
 
+    private void copySelectedForm()
+    {
+        Form selected = this.getSelected();
+
+        if (selected != null)
+        {
+            Window.setClipboard(FormUtils.toData(selected));
+        }
+    }
+
+    private Form readClipboardForm()
+    {
+        try
+        {
+            Form form = FormUtils.fromData(Window.getClipboardMap());
+
+            return form == null ? null : FormUtils.copy(form);
+        }
+        catch (Exception e)
+        {
+            return null;
+        }
+    }
+
+    private boolean canPasteClipboardForm()
+    {
+        Form form = this.readClipboardForm();
+
+        return form != null && this.getPasteTarget(form) != null;
+    }
+
+    private void pasteClipboardForm()
+    {
+        Form form = this.readClipboardForm();
+        UIFormCategory target = this.getPasteTarget(form);
+
+        if (form != null && target != null)
+        {
+            target.category.addForm(form);
+            target.select(form, false);
+        }
+    }
+
+    private UIFormCategory getPasteTarget(Form form)
+    {
+        if (form == null)
+        {
+            return null;
+        }
+
+        UIFormCategory selected = this.getSelectedCategory();
+
+        if (selected != null && selected.category.canModify(form))
+        {
+            return selected;
+        }
+
+        return this.recent != null && this.recent.category.canModify(form) ? this.recent : null;
+    }
+
     /* ============= Drag-and-drop ============= */
 
     /**
@@ -208,13 +287,13 @@ public class UIFormList extends UIElement
      * down on a form cell. We don't yet know whether this is a click or a
      * drag — we wait for movement / time before activating drag mode.
      */
-    public void startFormDrag(UIFormCategory source, Form form, int sourceIndex, int mouseX, int mouseY)
+    public boolean startFormDrag(UIFormCategory source, Form form, int sourceIndex, int mouseX, int mouseY)
     {
-        if (source == null || !(source.category instanceof UserFormCategory))
+        if (source == null || form == null)
         {
             this.cancelFormDrag();
 
-            return;
+            return false;
         }
 
         this.dragForm = form;
@@ -224,6 +303,12 @@ public class UIFormList extends UIElement
         this.dragStartMouseY = mouseY;
         this.dragStartTime = System.currentTimeMillis();
         this.dragActive = false;
+        this.dragPreviewX = mouseX;
+        this.dragPreviewY = mouseY;
+        this.dragHoverTarget = null;
+        this.dragHoverStarted = 0L;
+
+        return true;
     }
 
     /** Whether a drag has progressed past the click-vs-drag threshold. */
@@ -244,9 +329,11 @@ public class UIFormList extends UIElement
 
         /* Treat only real movement as dragging. Holding on a form is still a
          * click, which keeps entity-form selection from turning into a drop. */
-        if (dx * dx + dy * dy > 16)
+        if (dx * dx + dy * dy > DRAG_START_DISTANCE_SQ)
         {
             this.dragActive = true;
+            this.dragPreviewX = mouseX;
+            this.dragPreviewY = mouseY;
         }
     }
 
@@ -256,6 +343,8 @@ public class UIFormList extends UIElement
         this.dragSource = null;
         this.dragSourceIndex = -1;
         this.dragActive = false;
+        this.dragHoverTarget = null;
+        this.dragHoverStarted = 0L;
     }
 
     /**
@@ -326,7 +415,16 @@ public class UIFormList extends UIElement
             {
                 if (this.dragActive)
                 {
-                    this.applyFormDrop(context.mouseX, context.mouseY);
+                    if (!this.applyFormDrop(context.mouseX, context.mouseY) && this.dragSource != null)
+                    {
+                        this.dragSource.select(this.dragForm, true);
+                    }
+                }
+                else if (this.dragSource != null)
+                {
+                    this.dragSource.select(this.dragForm, true);
+
+                    return true;
                 }
             }
             finally
@@ -356,13 +454,13 @@ public class UIFormList extends UIElement
         return (int) this.forms.scroll.getScroll();
     }
 
-    private void applyFormDrop(int mouseX, int mouseY)
+    private boolean applyFormDrop(int mouseX, int mouseY)
     {
         UIFormCategory target = this.categoryAt(mouseX, mouseY);
 
         if (target == null || this.dragForm == null || this.dragSource == null)
         {
-            return;
+            return false;
         }
 
         /* dropIndexAt works in the category's content space, so convert the
@@ -371,15 +469,15 @@ public class UIFormList extends UIElement
 
         if (dropIndex < 0)
         {
-            return;
+            return false;
         }
 
         FormCategory sourceCat = this.dragSource.category;
         FormCategory targetCat = target.category;
 
-        if (!(sourceCat instanceof UserFormCategory))
+        if (!targetCat.canModify(this.dragForm))
         {
-            return;
+            return false;
         }
 
         if (sourceCat == targetCat)
@@ -388,7 +486,7 @@ public class UIFormList extends UIElement
              * cell or the one immediately after it. */
             if (dropIndex == this.dragSourceIndex || dropIndex == this.dragSourceIndex + 1)
             {
-                return;
+                return false;
             }
 
             if (targetCat.canModify(this.dragForm))
@@ -397,16 +495,10 @@ public class UIFormList extends UIElement
                 target.select(this.dragForm, false);
             }
 
-            return;
+            return true;
         }
 
-        /* Cross-category drop. */
-        if (!targetCat.canModify(this.dragForm))
-        {
-            return;
-        }
-
-        if (sourceCat.canModify(this.dragForm))
+        if (this.shouldMoveDrop(sourceCat, targetCat))
         {
             /* MOVE: remove from source, insert at target. */
             sourceCat.removeForm(this.dragForm);
@@ -420,10 +512,108 @@ public class UIFormList extends UIElement
 
             targetCat.insertForm(dropIndex, copy);
             target.select(copy, false);
-            return;
+
+            return true;
         }
 
         target.select(this.dragForm, false);
+
+        return true;
+    }
+
+    private boolean isValidDropTarget(UIFormCategory target)
+    {
+        return target != null
+            && this.dragForm != null
+            && target.category.canModify(this.dragForm);
+    }
+
+    private boolean shouldMoveDrop(FormCategory sourceCat, FormCategory targetCat)
+    {
+        if (sourceCat == targetCat)
+        {
+            return true;
+        }
+
+        return sourceCat instanceof UserFormCategory && targetCat instanceof UserFormCategory;
+    }
+
+    private boolean isCopyDrop(UIFormCategory target)
+    {
+        return this.isValidDropTarget(target)
+            && this.dragSource != null
+            && !this.shouldMoveDrop(this.dragSource.category, target.category);
+    }
+
+    private void updateDragDynamics(UIContext context)
+    {
+        if (!this.isDraggingForm())
+        {
+            return;
+        }
+
+        this.autoScroll(context.mouseY);
+        this.updateCollapsedHover(context.mouseX, context.mouseY);
+
+        this.dragPreviewX += (context.mouseX - this.dragPreviewX) * 0.35F;
+        this.dragPreviewY += (context.mouseY - this.dragPreviewY) * 0.35F;
+    }
+
+    private void autoScroll(int mouseY)
+    {
+        if (!this.forms.area.isInside(this.forms.area.x + 1, mouseY))
+        {
+            return;
+        }
+
+        int top = this.forms.area.y + AUTO_SCROLL_EDGE;
+        int bottom = this.forms.area.y + this.forms.area.h - AUTO_SCROLL_EDGE;
+        double step = 0D;
+
+        if (mouseY < top)
+        {
+            double factor = (top - mouseY) / (double) AUTO_SCROLL_EDGE;
+
+            step = -AUTO_SCROLL_MAX_STEP * factor * factor;
+        }
+        else if (mouseY > bottom)
+        {
+            double factor = (mouseY - bottom) / (double) AUTO_SCROLL_EDGE;
+
+            step = AUTO_SCROLL_MAX_STEP * factor * factor;
+        }
+
+        if (step != 0D)
+        {
+            this.forms.scroll.scrollBy(step);
+        }
+    }
+
+    private void updateCollapsedHover(int mouseX, int mouseY)
+    {
+        UIFormCategory target = this.categoryAt(mouseX, mouseY);
+
+        if (!this.isValidDropTarget(target) || target.category.visible.get())
+        {
+            this.dragHoverTarget = target;
+            this.dragHoverStarted = System.currentTimeMillis();
+
+            return;
+        }
+
+        if (target != this.dragHoverTarget)
+        {
+            this.dragHoverTarget = target;
+            this.dragHoverStarted = System.currentTimeMillis();
+
+            return;
+        }
+
+        if (System.currentTimeMillis() - this.dragHoverStarted > COLLAPSED_HOVER_EXPAND_MS)
+        {
+            target.category.visible.set(true);
+            this.dragHoverStarted = Long.MAX_VALUE;
+        }
     }
 
     @Override
@@ -450,6 +640,7 @@ public class UIFormList extends UIElement
 
         /* Promote the drag from "candidate" to "active" once threshold elapsed. */
         this.updateDragActivity(context.mouseX, context.mouseY);
+        this.updateDragDynamics(context);
 
         DiffuseLighting.enableGuiDepthLighting();
 
@@ -501,16 +692,19 @@ public class UIFormList extends UIElement
 
         /* Highlight the target category's body so the user knows where the
          * drop will land. Skip when target is read-only (no-op drop). */
-        if (target != null && target.category.canModify(this.dragForm))
+        boolean valid = this.isValidDropTarget(target);
+
+        if (target != null)
         {
             int hy = target.area.y + UIFormCategory.HEADER_HEIGHT - scrollY;
+            int color = Colors.A50 | (valid ? accent : Colors.RED);
 
             context.batcher.outline(
                 target.area.x,
                 hy,
                 target.area.x + target.area.w,
                 target.area.y + target.area.h - scrollY,
-                Colors.A50 | accent,
+                color,
                 2
             );
 
@@ -523,23 +717,32 @@ public class UIFormList extends UIElement
             boolean isSameCellNoOp = target.category == this.dragSource.category
                 && (dropIndex == this.dragSourceIndex || dropIndex == this.dragSourceIndex + 1);
 
-            if (!isSameCellNoOp)
+            if (valid && !isSameCellNoOp)
             {
                 int[] bounds = target.dropIndicatorBounds(dropIndex);
 
                 if (bounds != null)
                 {
-                    context.batcher.box(bounds[0], bounds[1] - scrollY, bounds[2], bounds[3] - scrollY, Colors.A100 | accent);
+                    int x1 = bounds[0] - 2;
+                    int y1 = bounds[1] - scrollY;
+                    int x2 = bounds[2] + 2;
+                    int y2 = bounds[3] - scrollY;
+
+                    context.batcher.box(x1, y1, x2, y2, Colors.A100 | accent);
+                    context.batcher.box(x1 - 4, y1, x2 + 4, y1 + 2, Colors.A100 | accent);
+                    context.batcher.box(x1 - 4, y2 - 2, x2 + 4, y2, Colors.A100 | accent);
                 }
             }
         }
 
         /* The dragged form preview, drawn small and centred on the cursor. */
-        int previewSize = 40;
-        int px = context.mouseX - previewSize / 2;
-        int py = context.mouseY - previewSize / 2;
+        int previewSize = DRAG_PREVIEW_SIZE;
+        int px = (int) this.dragPreviewX - previewSize / 2;
+        int py = (int) this.dragPreviewY - previewSize / 2;
+        int frame = valid ? (Colors.A75 | accent) : (Colors.A75 | Colors.RED);
 
-        context.batcher.box(px - 1, py - 1, px + previewSize + 1, py + previewSize + 1, Colors.A50);
+        context.batcher.box(px - 3, py - 3, px + previewSize + 3, py + previewSize + 3, Colors.A50);
+        context.batcher.outline(px - 3, py - 3, px + previewSize + 3, py + previewSize + 3, frame, 2);
 
         try
         {
@@ -550,5 +753,12 @@ public class UIFormList extends UIElement
             /* Form preview rendering can throw if a model fails to bind —
              * never let that break the drag itself. */
         }
+
+        FontRenderer font = context.batcher.getFont();
+        String label = valid ? (this.isCopyDrop(target) ? "Copy" : "Move") : "Can't drop here";
+        int labelW = font.getWidth(label);
+
+        context.batcher.box(px + previewSize + 6, py + 4, px + previewSize + labelW + 14, py + 18, Colors.A75);
+        context.batcher.textShadow(label, px + previewSize + 10, py + 7, valid ? Colors.WHITE : Colors.RED);
     }
 }

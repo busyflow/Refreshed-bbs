@@ -46,6 +46,7 @@ public class CrowdSpawnActionClip extends ActionClip
     public final ValueBoolean randomTextures = new ValueBoolean("random_textures", false);
     public final ValueLink randomTextureFolder = new ValueLink("random_texture_folder", null);
     public final ValueInt count = new ValueInt("count", 20, 1, 500);
+    public final ValueInt seed = new ValueInt("seed", 1);
     public final ValueFloat spacing = new ValueFloat("spacing", 1.0F, 0.1F, 64F);
     public final ValueInt formation = new ValueInt("formation", CrowdFormation.CIRCLE.ordinal(), 0, CrowdFormation.values().length - 1);
     public final ValueFloat boxX = new ValueFloat("box_x", 8F, 0.1F, 256F);
@@ -67,6 +68,7 @@ public class CrowdSpawnActionClip extends ActionClip
         this.add(this.randomTextures);
         this.add(this.randomTextureFolder);
         this.add(this.count);
+        this.add(this.seed);
         this.add(this.spacing);
         this.add(this.formation);
         this.add(this.boxX);
@@ -168,6 +170,8 @@ public class CrowdSpawnActionClip extends ActionClip
                 entity = mob;
             }
 
+            entity.setUuid(CrowdUtils.deterministicUuid(film, tag, this.seed.get(), i));
+
             Vec3d spawn = this.findSpawnPoint(world, entity, center, formation, i, count, spacing, surfaceCache);
 
             if (spawn == null)
@@ -178,11 +182,24 @@ public class CrowdSpawnActionClip extends ActionClip
             float yaw = this.randomYaw.get() ? (float) ((i * 137.507764D) % 360D) : 0F;
 
             entity.refreshPositionAndAngles(spawn.x, spawn.y, spawn.z, yaw, 0F);
+            entity.prevX = spawn.x;
+            entity.prevY = spawn.y;
+            entity.prevZ = spawn.z;
+            entity.lastRenderX = spawn.x;
+            entity.lastRenderY = spawn.y;
+            entity.lastRenderZ = spawn.z;
+            entity.prevYaw = yaw;
+            entity.prevPitch = 0F;
             entity.setHeadYaw(yaw);
+            entity.prevHeadYaw = yaw;
             entity.setBodyYaw(yaw);
+            entity.prevBodyYaw = yaw;
+            entity.setVelocity(Vec3d.ZERO);
+            entity.fallDistance = 0F;
+            entity.calculateDimensions();
             entity.setSprinting(false);
             entity.setSneaking(false);
-            CrowdUtils.tag(entity, film, tag);
+            CrowdUtils.tag(entity, film, tag, i);
 
             world.spawnEntity(entity);
         }

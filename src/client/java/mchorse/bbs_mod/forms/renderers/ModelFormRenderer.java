@@ -404,7 +404,7 @@ public class ModelFormRenderer extends FormRenderer<ModelForm> implements ITicka
 
             for (Map.Entry<ArmorType, ArmorSlot> entry : model.armorSlots.entrySet())
             {
-                this.renderArmor(target, stack, entry.getKey(), entry.getValue(), finalColor, overlay, light);
+                this.renderArmor(target, stack, entry.getKey(), entry.getValue(), finalColor, overlay, light, transition);
             }
         }
     }
@@ -523,7 +523,7 @@ public class ModelFormRenderer extends FormRenderer<ModelForm> implements ITicka
         ModelConstraintsRuntime.apply(model);
     }
 
-    private void renderArmor(IEntity target, MatrixStack stack, ArmorType type, ArmorSlot armorSlot, Color color, int overlay, int light)
+    private void renderArmor(IEntity target, MatrixStack stack, ArmorType type, ArmorSlot armorSlot, Color color, int overlay, int light, float transition)
     {
         Matrix4f matrix = this.bones.get(armorSlot.group).matrix();
 
@@ -538,7 +538,7 @@ public class ModelFormRenderer extends FormRenderer<ModelForm> implements ITicka
 
             CustomVertexConsumerProvider.hijackVertexFormat((l) -> RenderSystem.enableBlend());
 
-            ActorEntityRenderer.armorRenderer.renderArmorSlot(stack, consumers, target, type.slot, type, light);
+            ActorEntityRenderer.armorRenderer.renderArmorSlot(stack, consumers, target, type.slot, type, light, transition);
             consumers.draw();
 
             CustomVertexConsumerProvider.clearRunnables();

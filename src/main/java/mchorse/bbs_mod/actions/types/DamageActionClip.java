@@ -7,6 +7,8 @@ import mchorse.bbs_mod.settings.values.numeric.ValueInt;
 import mchorse.bbs_mod.settings.values.numeric.ValueFloat;
 import mchorse.bbs_mod.utils.clips.Clip;
 import net.minecraft.entity.LivingEntity;
+import net.minecraft.entity.damage.DamageSource;
+import net.minecraft.item.Items;
 import net.minecraft.server.network.ServerPlayerEntity;
 
 import java.util.List;
@@ -55,9 +57,16 @@ public class DamageActionClip extends ActionClip
         if (target != null)
         {
             float before = target.getHealth();
+            boolean shieldBlocking = this.isShieldBlocking(target);
+            DamageSource source = player.getWorld().getDamageSources().mobAttack(player);
 
             target.timeUntilRegen = 0;
-            target.damage(player.getWorld().getDamageSources().mobAttack(player), Math.max(0.001F, damage));
+            target.damage(source, Math.max(0.001F, damage));
+
+            if (shieldBlocking && target.getHealth() >= before)
+            {
+                return;
+            }
 
             float exact = Math.max(0F, before - damage);
 
@@ -66,6 +75,11 @@ public class DamageActionClip extends ActionClip
                 target.setHealth(exact);
             }
         }
+    }
+
+    private boolean isShieldBlocking(LivingEntity target)
+    {
+        return target.isBlocking() && target.getActiveItem().isOf(Items.SHIELD);
     }
 
     private LivingEntity resolveTarget(LivingEntity actor)

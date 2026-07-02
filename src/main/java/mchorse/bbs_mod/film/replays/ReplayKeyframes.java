@@ -291,7 +291,7 @@ public class ReplayKeyframes extends ValueGroup
             if (!this.armorChest.locked) this.armorChest.insert(tick, entity.getEquipmentStack(EquipmentSlot.CHEST).copy());
             if (!this.armorLegs.locked) this.armorLegs.insert(tick, entity.getEquipmentStack(EquipmentSlot.LEGS).copy());
             if (!this.armorFeet.locked) this.armorFeet.insert(tick, entity.getEquipmentStack(EquipmentSlot.FEET).copy());
-            if (!this.selectedSlot.locked) this.selectedSlot.insert(tick, entity.getSelectedSlot());
+            if (!this.selectedSlot.locked) this.insertSelectedSlot(tick, entity.getSelectedSlot());
         }
 
         /* Item-use + hand-swing capture. The handIndex defaults to 0
@@ -460,9 +460,7 @@ public class ReplayKeyframes extends ValueGroup
 
         if (!this.selectedSlot.isEmpty())
         {
-            int slot = this.selectedSlot.interpolate(tick);
-
-            entity.setSelectedSlot(Math.max(0, Math.min(8, slot)));
+            entity.setSelectedSlot(this.getSelectedSlotAt(tick, entity.getSelectedSlot()));
         }
 
         /* Item-use + hand-swing playback. Gate on "channel populated"
@@ -488,6 +486,58 @@ public class ReplayKeyframes extends ValueGroup
 
             entity.setHandSwingState(swingTicks > 0, swingTicks, handIndex);
         }
+    }
+
+    public int getSelectedSlotAt(float tick, int fallback)
+    {
+        this.forceSelectedSlotConstant();
+
+        if (this.selectedSlot.isEmpty())
+        {
+            return this.clampSelectedSlot(fallback);
+        }
+
+        Keyframe<Integer> selected = null;
+        List<Keyframe<Integer>> keyframes = this.selectedSlot.getKeyframes();
+
+        for (Keyframe<Integer> keyframe : keyframes)
+        {
+            if (keyframe.getTick() > tick)
+            {
+                break;
+            }
+
+            selected = keyframe;
+        }
+
+        if (selected == null)
+        {
+            selected = keyframes.get(0);
+        }
+
+        return this.clampSelectedSlot(selected.getValue());
+    }
+
+    public void forceSelectedSlotConstant()
+    {
+        for (Keyframe<Integer> keyframe : this.selectedSlot.getKeyframes())
+        {
+            if (keyframe.getInterpolation().getInterp() != Interpolations.CONST)
+            {
+                keyframe.getInterpolation().setInterp(Interpolations.CONST);
+            }
+        }
+    }
+
+    private void insertSelectedSlot(int tick, int slot)
+    {
+        this.selectedSlot.insert(tick, this.clampSelectedSlot(slot));
+        this.forceSelectedSlotConstant();
+    }
+
+    private int clampSelectedSlot(int slot)
+    {
+        return Math.max(0, Math.min(8, slot));
     }
 
     /**

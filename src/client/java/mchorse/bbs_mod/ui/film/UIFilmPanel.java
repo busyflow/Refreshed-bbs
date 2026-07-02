@@ -5,11 +5,13 @@ import mchorse.bbs_mod.BBSMod;
 import mchorse.bbs_mod.BBSModClient;
 import mchorse.bbs_mod.BBSSettings;
 import mchorse.bbs_mod.actions.ActionState;
+import mchorse.bbs_mod.actions.types.crowd.CrowdBehaviorActionClip;
 import mchorse.bbs_mod.actions.types.crowd.CrowdSpawnActionClip;
 import mchorse.bbs_mod.actions.types.crowd.CrowdUtils;
 import mchorse.bbs_mod.camera.Camera;
 import mchorse.bbs_mod.camera.clips.misc.AudioClip;
 import mchorse.bbs_mod.camera.clips.modifiers.TranslateClip;
+import mchorse.bbs_mod.resources.Link;
 import mchorse.bbs_mod.camera.clips.overwrite.IdleClip;
 import mchorse.bbs_mod.camera.controller.CameraController;
 import mchorse.bbs_mod.camera.controller.RunnerCameraController;
@@ -32,6 +34,7 @@ import mchorse.bbs_mod.l10n.keys.IKey;
 import mchorse.bbs_mod.network.ClientNetwork;
 import mchorse.bbs_mod.settings.values.IValueListener;
 import mchorse.bbs_mod.settings.values.base.BaseValue;
+import mchorse.bbs_mod.settings.values.core.ValueGroup;
 import mchorse.bbs_mod.settings.values.ui.EditorLayoutNode;
 import mchorse.bbs_mod.settings.values.ui.ValueEditorLayout;
 import mchorse.bbs_mod.ui.ContentType;
@@ -83,6 +86,7 @@ import mchorse.bbs_mod.utils.joml.Vectors;
 import mchorse.bbs_mod.utils.keyframes.Keyframe;
 import mchorse.bbs_mod.utils.keyframes.KeyframeChannel;
 import mchorse.bbs_mod.utils.keyframes.KeyframeSegment;
+import mchorse.bbs_mod.utils.undo.IUndo;
 import net.fabricmc.fabric.api.client.rendering.v1.WorldRenderContext;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.network.ClientPlayerEntity;
@@ -479,7 +483,7 @@ public class UIFilmPanel extends UIDataDashboardPanel<Film> implements IFlightSu
         IKey looping = UIKeys.CAMERA_EDITOR_KEYS_LOOPING_TITLE;
         Supplier<Boolean> active = () -> !this.isFlying();
 
-        this.keys().register(Keys.PLAUSE, () -> this.preview.plause.clickItself()).active(active).category(editor);
+        this.keys().register(Keys.PLAUSE, this::togglePlayback).active(active).category(editor);
         this.keys().register(Keys.NEXT_CLIP, () -> this.setCursor(this.data.camera.findNextTick(this.getCursor()))).active(active).category(editor);
         this.keys().register(Keys.PREV_CLIP, () -> this.setCursor(this.data.camera.findPreviousTick(this.getCursor()))).active(active).category(editor);
         this.keys().register(Keys.NEXT, () -> this.setCursor(this.getCursor() + 1)).active(active).category(editor);
@@ -527,7 +531,7 @@ public class UIFilmPanel extends UIDataDashboardPanel<Film> implements IFlightSu
         this.panels.add(this.replayEditor);
 
         this.secretPlay = new UIElement();
-        this.secretPlay.keys().register(Keys.PLAUSE, () -> this.preview.plause.clickItself()).active(() -> !this.isFlying() && !this.canBeSeen() && this.data != null).category(editor);
+        this.secretPlay.keys().register(Keys.PLAUSE, this::togglePlayback).active(() -> !this.isFlying() && !this.canBeSeen() && this.data != null).category(editor);
 
         this.setUndoId("film_panel");
         this.cameraEditor.setUndoId("camera_editor");
@@ -2587,6 +2591,7 @@ public class UIFilmPanel extends UIDataDashboardPanel<Film> implements IFlightSu
     {
         int replayId = recorder.exception;
         Replay rp = CollectionUtils.getSafe(film.replays.getList(), replayId);
+        List<Replay> addedMobReplays = new ArrayList<>();
 
         if (rp != null)
         {
@@ -2628,9 +2633,36 @@ public class UIFilmPanel extends UIDataDashboardPanel<Film> implements IFlightSu
                     mobReplay.category.set("Mobs");
                     mobReplay.form.set(FormUtils.copy(recording.form));
                     mobReplay.keyframes.copyOver(recording.keyframes, 0);
+                    addedMobReplays.add(mobReplay);
                 }
             });
+
+            if (!addedMobReplays.isEmpty())
+            {
+                this.refreshReplayViewsAfterMobRecording(addedMobReplays.get(0));
+            }
         }
+    }
+
+    private void refreshReplayViewsAfterMobRecording(Replay focus)
+    {
+        if (this.replayEditor == null || this.replayEditor.replaysList == null)
+        {
+            return;
+        }
+
+        this.replayEditor.replaysList.replays.refreshReplayList();
+        this.replayEditor.replaysList.grid.refreshReplayList();
+        this.replayEditor.replaysList.scene.refreshReplayList();
+
+        if (focus != null)
+        {
+            this.replayEditor.setReplay(focus);
+            this.replayEditor.replaysList.getActiveList().scrollToReplay(focus);
+        }
+
+        this.controller.createEntities();
+        this.replayEditor.updateChannelsList();
     }
 
     @Override
@@ -2647,10 +2679,36 @@ public class UIFilmPanel extends UIDataDashboardPanel<Film> implements IFlightSu
         this.setFlight(false);
         cameraController.add(this.runner);
 
+        this.warmUpPlayback();
+
         if (this.getContext() != null)
         {
             this.getContext().menu.getRoot().add(this.secretPlay);
         }
+    }
+
+    /**
+     * Pre-warm the audio pipeline so the first F6 doesn't freeze.
+     */
+    private void warmUpPlayback()
+    {
+        List<Link> links = new ArrayList<>();
+        Film film = this.getData();
+
+        if (film != null)
+        {
+            for (AudioClip clip : film.camera.getClips(AudioClip.class))
+            {
+                Link link = clip.audio.get();
+
+                if (link != null)
+                {
+                    links.add(link);
+                }
+            }
+        }
+
+        BBSModClient.getSounds().warmUp(links);
     }
 
     @Override
@@ -2799,6 +2857,7 @@ public class UIFilmPanel extends UIDataDashboardPanel<Film> implements IFlightSu
         this.cameraEditor.setClips(data == null ? null : data.camera);
         this.replayEditor.setFilm(data);
         this.cameraEditor.pickClip(null);
+        this.controller.clearLivePlaybackRecordingUndoReturn();
 
         this.fillData();
         this.controller.createEntities();
@@ -2841,7 +2900,18 @@ public class UIFilmPanel extends UIDataDashboardPanel<Film> implements IFlightSu
     {
         this.controller.finishLivePlaybackRecordingSession();
 
-        if (this.data != null && this.undoHandler.getUndoManager().undo(this.data)) UIUtils.playClick();
+        if (this.data == null || this.undoHandler == null)
+        {
+            return;
+        }
+
+        IUndo<ValueGroup> undo = this.undoHandler.getUndoManager().getCurrentUndo();
+
+        if (this.undoHandler.getUndoManager().undo(this.data))
+        {
+            this.controller.returnCursorAfterLivePlaybackRecordingUndo(undo);
+            UIUtils.playClick();
+        }
     }
 
     public void redo()
@@ -3325,7 +3395,24 @@ public class UIFilmPanel extends UIDataDashboardPanel<Film> implements IFlightSu
             return;
         }
 
-        if (!(this.actionEditor.getClip() instanceof CrowdSpawnActionClip clip))
+        Clip actionClip = this.actionEditor.getClip();
+        double w;
+        double h;
+        double d;
+
+        if (actionClip instanceof CrowdSpawnActionClip clip)
+        {
+            w = Math.max(0.1D, clip.boxX.get());
+            h = Math.max(0.05D, clip.boxY.get());
+            d = Math.max(0.1D, clip.boxZ.get());
+        }
+        else if (actionClip instanceof CrowdBehaviorActionClip clip)
+        {
+            w = Math.max(0.1D, clip.areaX.get());
+            h = Math.max(0.05D, clip.areaY.get());
+            d = Math.max(0.1D, clip.areaZ.get());
+        }
+        else
         {
             return;
         }
@@ -3339,9 +3426,6 @@ public class UIFilmPanel extends UIDataDashboardPanel<Film> implements IFlightSu
 
         Vec3d center = CrowdUtils.replayPosition(replay, this.getCursor());
         Vec3d camera = context.camera().getPos();
-        double w = Math.max(0.1D, clip.boxX.get());
-        double h = Math.max(0.05D, clip.boxY.get());
-        double d = Math.max(0.1D, clip.boxZ.get());
         double x = center.x - camera.x - w / 2D;
         double y = center.y - camera.y;
         double z = center.z - camera.z - d / 2D;
@@ -3406,6 +3490,58 @@ public class UIFilmPanel extends UIDataDashboardPanel<Film> implements IFlightSu
         this.notifyServer(ActionState.SEEK);
     }
 
+    public void releaseLiveRecordingPlayhead()
+    {
+        if (this.cameraEditor != null && this.cameraEditor.clips != null)
+        {
+            this.cameraEditor.clips.clearInteractionState();
+        }
+
+        if (this.actionEditor != null && this.actionEditor.clips != null)
+        {
+            this.actionEditor.clips.clearInteractionState();
+        }
+
+        if (this.replayEditor != null)
+        {
+            this.replayEditor.clearPendingViewportPick();
+
+            if (this.replayEditor.keyframeEditor != null)
+            {
+                this.replayEditor.keyframeEditor.clearInteractionState();
+            }
+        }
+
+        this.releaseLiveRecordingFocus();
+    }
+
+    private void releaseLiveRecordingFocus()
+    {
+        UIContext context = this.getContext();
+
+        if (context == null)
+        {
+            return;
+        }
+
+        if (!(context.activeElement instanceof UIElement element))
+        {
+            return;
+        }
+
+        if (this.isLiveRecordingElement(this.cameraEditor, element)
+            || this.isLiveRecordingElement(this.actionEditor, element)
+            || this.isLiveRecordingElement(this.replayEditor, element))
+        {
+            context.unfocus();
+        }
+    }
+
+    private boolean isLiveRecordingElement(UIElement parent, UIElement element)
+    {
+        return parent != null && (parent == element || parent.isDescendant(element));
+    }
+
     public boolean isRunning()
     {
         return this.runner.isRunning();
@@ -3425,6 +3561,7 @@ public class UIFilmPanel extends UIDataDashboardPanel<Film> implements IFlightSu
 
         if (this.runner.isRunning())
         {
+            this.controller.prepareLivePlaybackGizmoEdit();
             this.cameraEditor.clips.scale.shiftIntoMiddle(this.getCursor());
 
             if (this.replayEditor.keyframeEditor != null)

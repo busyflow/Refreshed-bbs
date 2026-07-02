@@ -21,6 +21,7 @@ import mchorse.bbs_mod.ui.UIKeys;
 import mchorse.bbs_mod.ui.forms.UIFormList;
 import mchorse.bbs_mod.ui.utils.UIConstants;
 import mchorse.bbs_mod.ui.framework.UIContext;
+import mchorse.bbs_mod.ui.utils.context.ContextMenuManager;
 import mchorse.bbs_mod.ui.framework.elements.UIElement;
 import mchorse.bbs_mod.ui.framework.elements.overlay.UIOverlay;
 import mchorse.bbs_mod.ui.framework.elements.overlay.UIPromptOverlayPanel;
@@ -89,7 +90,7 @@ public class UIFormCategory extends UIElement
 
             if (this.selected != null)
             {
-                menu.action(Icons.COPY, UIKeys.FORMS_CATEGORIES_CONTEXT_COPY_FORM, () -> Window.setClipboard(FormUtils.toData(this.selected)));
+                menu.action(Icons.COPY, UIKeys.FORMS_CATEGORIES_CONTEXT_COPY_FORM, this::copySelectedForm);
                 menu.action(Icons.COPY, UIKeys.FORMS_CATEGORIES_CONTEXT_COPY_TO_CATEGORY, () ->
                 {
                     this.getContext().replaceContextMenu((m) ->
@@ -149,6 +150,45 @@ public class UIFormCategory extends UIElement
         this.h(UIConstants.CONTROL_HEIGHT);
     }
 
+    protected void addPasteAction(ContextMenuManager menu)
+    {
+        if (this.readClipboardForm() != null)
+        {
+            menu.action(Icons.PASTE, UIKeys.FORMS_CATEGORIES_CONTEXT_PASTE_FORM, () ->
+            {
+                Form form = this.readClipboardForm();
+
+                if (form != null && this.category.canModify(form))
+                {
+                    this.category.addForm(form);
+                    this.select(form, false);
+                }
+            });
+        }
+    }
+
+    protected Form readClipboardForm()
+    {
+        try
+        {
+            Form form = FormUtils.fromData(Window.getClipboardMap());
+
+            return form == null ? null : FormUtils.copy(form);
+        }
+        catch (Exception e)
+        {
+            return null;
+        }
+    }
+
+    protected void copySelectedForm()
+    {
+        if (this.selected != null)
+        {
+            Window.setClipboard(FormUtils.toData(this.selected));
+        }
+    }
+
     public void search(String search)
     {
         this.search = search.toLowerCase();
@@ -186,11 +226,11 @@ public class UIFormCategory extends UIElement
         {
             int x = context.mouseX - this.area.x;
             int y = context.mouseY - this.area.y - HEADER_HEIGHT;
-            int perRow = this.area.w / CELL_WIDTH;
+            int perRow = Math.max(1, this.area.w / CELL_WIDTH);
 
             if (y < 0)
             {
-                if (x < this.area.x + 30 + context.batcher.getFont().getWidth(this.category.title.get()))
+                if (x < 30 + context.batcher.getFont().getWidth(this.category.title.get()))
                 {
                     this.category.visible.set(!this.category.visible.get());
 
@@ -211,15 +251,16 @@ public class UIFormCategory extends UIElement
             if (i >= 0 && i < forms.size())
             {
                 Form form = forms.get(i);
-                this.select(form, true);
+                int sourceIndex = this.category.getForms().indexOf(form);
 
-                /* Start a drag-and-drop for this form. The list owns the
-                 * drag state because the drop target may live in a different
-                 * category — only the list can hit-test across them. */
-                if (this.list != null && context.mouseButton == 0 && this.category instanceof UserFormCategory && this.search.isEmpty())
+                /* Left click may become either a click-select or a drag-drop.
+                 * The list decides on release after the cursor movement is known. */
+                if (this.list != null && context.mouseButton == 0 && sourceIndex >= 0 && this.list.startFormDrag(this, form, sourceIndex, context.mouseX, context.mouseY))
                 {
-                    this.list.startFormDrag(this, form, i, context.mouseX, context.mouseY);
+                    return true;
                 }
+
+                this.select(form, true);
             }
             else
             {
@@ -233,9 +274,9 @@ public class UIFormCategory extends UIElement
     /**
      * Resolve a mouse position to a cell insertion index inside this category.
      *
-     * Forgiving on purpose — the user only needs the cursor to be roughly
-     * over the category. Off-screen horizontally → clamp to the nearest
-     * column. Above the header (collapsed indicator area) → append at end.
+     * Forgiving on purpose: the user only needs the cursor to be roughly
+     * over the category. Off-screen horizontally clamps to the nearest
+     * column. Above the header starts at the beginning.
      *
      * @return Index in {@code [0, forms.size()]} where a dropped form should
      *         be inserted, or {@code -1} if the category is collapsed (can't
@@ -245,9 +286,9 @@ public class UIFormCategory extends UIElement
     {
         if (!this.category.visible.get())
         {
-            /* Collapsed category: dropping on the header still works —
-             * just append to the end of the list. */
-            return this.getForms().size();
+            /* Collapsed category: dropping on the header still works.
+             * Just append to the end of the real list. */
+            return this.category.getForms().size();
         }
 
         /* Clamp horizontally so the user doesn't have to thread the needle. */
@@ -257,7 +298,7 @@ public class UIFormCategory extends UIElement
         if (rx < 0) rx = 0;
         if (rx >= this.area.w) rx = this.area.w - 1;
 
-        /* Dropping on the header → start of the list. */
+        /* Dropping on the header starts at the beginning. */
         if (ry < 0)
         {
             return 0;
@@ -268,24 +309,39 @@ public class UIFormCategory extends UIElement
         int row = ry / CELL_HEIGHT;
         int withinCellX = rx - col * CELL_WIDTH;
 
-        int forms = this.getForms().size();
+        List<Form> visibleForms = this.getForms();
+        int forms = visibleForms.size();
         int idx = col + row * perRow;
 
         /* Snap to "insert before" or "insert after" based on which half of
          * the cell the cursor is in. This makes precise positioning much
-         * easier — you can clearly aim at the gap between two cells. */
+         * easier because you can clearly aim at the gap between two cells. */
         if (withinCellX > CELL_WIDTH / 2)
         {
             idx += 1;
         }
 
-        return Math.max(0, Math.min(idx, forms));
+        int displayIndex = Math.max(0, Math.min(idx, forms));
+
+        if (this.search.isEmpty())
+        {
+            return displayIndex;
+        }
+
+        if (displayIndex >= visibleForms.size())
+        {
+            return this.category.getForms().size();
+        }
+
+        int realIndex = this.category.getForms().indexOf(visibleForms.get(displayIndex));
+
+        return realIndex < 0 ? this.category.getForms().size() : realIndex;
     }
 
     /**
      * Compute the on-screen rectangle (drop indicator) for the insertion
-     * gap at {@code dropIndex}. Returns a 4-int array {@code [x1, y1, x2, y2]}
-     * — a thin vertical line between cells where the dropped form will
+     * gap at {@code dropIndex}. Returns a 4-int array {@code [x1, y1, x2, y2]}:
+     * a thin vertical line between cells where the dropped form will
      * land. {@code null} if the category is collapsed or {@code dropIndex} is
      * out of range.
      */
@@ -298,7 +354,8 @@ public class UIFormCategory extends UIElement
 
         int perRow = Math.max(1, this.area.w / CELL_WIDTH);
         int forms = this.getForms().size();
-        int clamped = Math.max(0, Math.min(dropIndex, forms));
+        int displayIndex = this.toDisplayDropIndex(dropIndex);
+        int clamped = Math.max(0, Math.min(displayIndex, forms));
 
         /* For an empty drop slot (clamped == size), put the indicator after
          * the last cell, wrapping to the next row if needed. */
@@ -309,6 +366,34 @@ public class UIFormCategory extends UIElement
         int y = this.area.y + HEADER_HEIGHT + row * CELL_HEIGHT;
 
         return new int[]{x - 1, y, x + 1, y + CELL_HEIGHT};
+    }
+
+    private int toDisplayDropIndex(int realDropIndex)
+    {
+        if (this.search.isEmpty())
+        {
+            return realDropIndex;
+        }
+
+        List<Form> allForms = this.category.getForms();
+        List<Form> visibleForms = this.getForms();
+
+        if (realDropIndex >= allForms.size())
+        {
+            return visibleForms.size();
+        }
+
+        for (int i = 0; i < visibleForms.size(); i++)
+        {
+            int realIndex = allForms.indexOf(visibleForms.get(i));
+
+            if (realIndex >= realDropIndex)
+            {
+                return i;
+            }
+        }
+
+        return visibleForms.size();
     }
 
     public void select(Form form, boolean notify)
@@ -341,7 +426,7 @@ public class UIFormCategory extends UIElement
         int h = HEADER_HEIGHT;
         int x = 0;
         int i = 0;
-        int perRow = this.area.w / CELL_WIDTH;
+        int perRow = Math.max(1, this.area.w / CELL_WIDTH);
 
         if (!forms.isEmpty() && this.category.visible.get())
         {

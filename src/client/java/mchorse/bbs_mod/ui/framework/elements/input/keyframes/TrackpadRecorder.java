@@ -32,6 +32,31 @@ public class TrackpadRecorder
         Object typedValue = this.converter.convert(value);
         
         typedChannel.insert(tick, typedValue);
+
+        UIKeyframeSheet sheet = this.findSheet();
+
+        if (sheet != null)
+        {
+            sheet.mirrorInsertToSiblings(tick, typedValue);
+        }
+    }
+
+    private UIKeyframeSheet findSheet()
+    {
+        if (this.editor == null || this.editor.getGraph() == null)
+        {
+            return null;
+        }
+
+        for (UIKeyframeSheet sheet : this.editor.getGraph().getSheets())
+        {
+            if (sheet.channel == this.channel)
+            {
+                return sheet;
+            }
+        }
+
+        return null;
     }
     
     /**

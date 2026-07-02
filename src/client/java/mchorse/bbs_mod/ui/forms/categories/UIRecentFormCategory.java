@@ -1,10 +1,6 @@
 package mchorse.bbs_mod.ui.forms.categories;
 
-import mchorse.bbs_mod.data.types.MapType;
-import mchorse.bbs_mod.forms.FormUtils;
 import mchorse.bbs_mod.forms.categories.FormCategory;
-import mchorse.bbs_mod.forms.forms.Form;
-import mchorse.bbs_mod.graphics.window.Window;
 import mchorse.bbs_mod.ui.UIKeys;
 import mchorse.bbs_mod.ui.forms.UIFormList;
 import mchorse.bbs_mod.ui.utils.icons.Icons;
@@ -18,15 +14,7 @@ public class UIRecentFormCategory extends UIFormCategory
 
         this.context((menu) ->
         {
-            try
-            {
-                MapType data = Window.getClipboardMap();
-                Form form = FormUtils.fromData(data);
-
-                menu.action(Icons.PASTE, UIKeys.FORMS_CATEGORIES_CONTEXT_PASTE_FORM, () -> this.category.addForm(form));
-            }
-            catch (Exception e)
-            {}
+            this.addPasteAction(menu);
 
             if (this.selected != null)
             {

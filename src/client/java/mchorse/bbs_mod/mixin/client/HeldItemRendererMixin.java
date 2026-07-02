@@ -65,7 +65,7 @@ public class HeldItemRendererMixin
     @Inject(method = "getHandRenderType", at = @At("RETURN"), cancellable = true)
     private static void onGetHandRenderType(ClientPlayerEntity player, CallbackInfoReturnable info)
     {
-        if (!FirstPersonReplayHands.isRendering() || info.getReturnValue() == null)
+        if (!FirstPersonReplayHands.shouldForceRenderBothHands(player) || info.getReturnValue() == null)
         {
             return;
         }

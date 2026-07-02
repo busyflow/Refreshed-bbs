@@ -199,7 +199,7 @@ public class UIReplayList extends UIList<ReplayListEntry>
 
             if (copyReplay != null)
             {
-                menu.action(Icons.PASTE, UIKeys.SCENE_REPLAYS_CONTEXT_PASTE, () -> this.pasteReplay(copyReplay));
+                menu.action(Icons.PASTE, UIKeys.SCENE_REPLAYS_CONTEXT_PASTE, this::pasteReplayFromClipboard);
             }
 
             MapType copyCategory = Window.getClipboardMap("_CopyReplayCategory");
@@ -208,7 +208,7 @@ public class UIReplayList extends UIList<ReplayListEntry>
             {
                 String target = this.contextFolderCategoryName == null ? "" : this.contextFolderCategoryName;
 
-                menu.action(Icons.FOLDER, UIKeys.SCENE_REPLAYS_CONTEXT_PASTE_GROUP, () -> this.pasteReplayCategory(copyCategory, target));
+                menu.action(Icons.FOLDER, UIKeys.SCENE_REPLAYS_CONTEXT_PASTE_GROUP, () -> this.pasteReplayCategoryFromClipboard(target));
             }
 
             if (film != null)
@@ -264,7 +264,7 @@ public class UIReplayList extends UIList<ReplayListEntry>
 
                 if (data != null)
                 {
-                    menu.action(Icons.PASTE, UIKeys.SCENE_REPLAYS_CONTEXT_PASTE_KEYFRAMES, () -> this.pasteToReplays(data));
+                    menu.action(Icons.PASTE, UIKeys.SCENE_REPLAYS_CONTEXT_PASTE_KEYFRAMES, this::pasteKeyframesToReplaysFromClipboard);
                 }
 
                 menu.action(Icons.DUPE, UIKeys.SCENE_REPLAYS_CONTEXT_DUPE, () ->
@@ -305,11 +305,7 @@ public class UIReplayList extends UIList<ReplayListEntry>
             .category(UIKeys.FILM_REPLAY_TITLE);
         this.keys().register(Keys.PASTE, () ->
         {
-            MapType data = Window.getClipboardMap("_CopyReplay");
-            if (data != null)
-            {
-                this.pasteReplay(data);
-            }
+            this.pasteReplayFromClipboard();
         }).inside()
             .label(UIKeys.SCENE_REPLAYS_CONTEXT_PASTE)
             .active(() -> Window.getClipboardMap("_CopyReplay") != null && this.panel != null && this.panel.getData() != null)
@@ -1208,6 +1204,30 @@ public class UIReplayList extends UIList<ReplayListEntry>
         if (this.scroll.mouseClicked(context))
         {
             return true;
+        }
+
+        /* Middle-click anywhere on a group's row (a member replay OR the folder header itself)
+         * collapses that group, so you don't have to scroll up to the folder arrow to close it. */
+        if (this.area.isInside(context) && context.mouseButton == 2)
+        {
+            int index = this.scroll.getIndex(context.mouseX, context.mouseY);
+
+            if (this.exists(index))
+            {
+                ReplayListEntry entry = this.list.get(index);
+                String category = entry.isFolder()
+                    ? entry.folderName
+                    : (entry.isReplay() && entry.replay != null ? entry.replay.category.get() : null);
+                String normalized = category == null ? "" : Replay.normalizeCategory(category);
+
+                if (!normalized.isEmpty() && !this.collapsedCategories.contains(normalized))
+                {
+                    this.collapsedCategories.add(normalized);
+                    this.refreshReplayList();
+
+                    return true;
+                }
+            }
         }
 
         if (this.area.isInside(context) && context.mouseButton == 0)
@@ -2935,6 +2955,26 @@ public class UIReplayList extends UIList<ReplayListEntry>
         this.pasteReplay(data, this.resolveContextTargetCategory());
     }
 
+    public void pasteReplayFromClipboard()
+    {
+        MapType data = Window.getClipboardMap("_CopyReplay");
+
+        if (data != null)
+        {
+            this.pasteReplay(data);
+        }
+    }
+
+    public void pasteReplayFromClipboard(String rawTargetCategory)
+    {
+        MapType data = Window.getClipboardMap("_CopyReplay");
+
+        if (data != null)
+        {
+            this.pasteReplay(data, rawTargetCategory);
+        }
+    }
+
     /**
      * Paste replays from clipboard data into a specific target group. Used by
      * both the regular context menu (target inferred from the right-click
@@ -3083,6 +3123,26 @@ public class UIReplayList extends UIList<ReplayListEntry>
         }
 
         this.updateFilmEditor();
+    }
+
+    public void pasteReplayCategoryFromClipboard(String rawParent)
+    {
+        MapType data = Window.getClipboardMap("_CopyReplayCategory");
+
+        if (data != null)
+        {
+            this.pasteReplayCategory(data, rawParent);
+        }
+    }
+
+    private void pasteKeyframesToReplaysFromClipboard()
+    {
+        MapType data = Window.getClipboardMap("_CopyKeyframes");
+
+        if (data != null)
+        {
+            this.pasteToReplays(data);
+        }
     }
 
     public void openFormEditor(ValueForm form, boolean editing, Consumer<Form> consumer)

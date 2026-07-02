@@ -1,6 +1,7 @@
 package mchorse.bbs_mod.ui.film;
 
 import com.mojang.blaze3d.systems.RenderSystem;
+import mchorse.bbs_mod.BBSMod;
 import mchorse.bbs_mod.BBSModClient;
 import mchorse.bbs_mod.BBSSettings;
 import mchorse.bbs_mod.audio.AudioRenderer;
@@ -16,6 +17,8 @@ import mchorse.bbs_mod.ui.framework.UIScreen;
 import mchorse.bbs_mod.film.Films;
 import mchorse.bbs_mod.graphics.texture.Texture;
 import mchorse.bbs_mod.graphics.window.Window;
+import mchorse.bbs_mod.l10n.keys.IKey;
+import mchorse.bbs_mod.resources.Link;
 import mchorse.bbs_mod.settings.ui.UIVideoSettingsOverlayPanel;
 import mchorse.bbs_mod.ui.Keys;
 import mchorse.bbs_mod.ui.UIKeys;
@@ -29,6 +32,9 @@ import mchorse.bbs_mod.ui.framework.UIBaseMenu;
 import mchorse.bbs_mod.ui.framework.UIContext;
 import mchorse.bbs_mod.ui.framework.elements.UIElement;
 import mchorse.bbs_mod.ui.framework.elements.buttons.UIIcon;
+import mchorse.bbs_mod.ui.framework.elements.input.UITrackpad;
+import mchorse.bbs_mod.ui.framework.elements.input.list.UIFileLinkList;
+import mchorse.bbs_mod.ui.framework.elements.overlay.UIMessageBarOverlayPanel;
 import mchorse.bbs_mod.ui.framework.elements.overlay.UIMessageFolderOverlayPanel;
 import mchorse.bbs_mod.ui.framework.elements.overlay.UIMessageOverlayPanel;
 import mchorse.bbs_mod.ui.framework.elements.overlay.UIOverlay;
@@ -61,6 +67,7 @@ import java.util.Map;
 public class UIFilmPreview extends UIElement
 {
     private static final int CONTROL_BAR_HEIGHT = 20;
+    private static final String REFERENCE_FOLDER = "reference_images";
 
     private List<AudioClip> clips = new ArrayList<>();
     private UIFilmPanel panel;
@@ -79,6 +86,8 @@ public class UIFilmPreview extends UIElement
 
     public UIIcon onionSkin;
     public UIIcon motionPath;
+    public UIIcon compactTools;
+    public UIIcon referenceImage;
     public UIIcon plause;
     public UIIcon teleport;
     public UIIcon duplicatorTool;
@@ -133,10 +142,15 @@ public class UIFilmPreview extends UIElement
     public boolean centerLinesMoveActive;
     /** True between center-line move mouse-down and mouse-release. */
     private boolean centerLinesDragging;
+    private boolean referenceImageEnabled;
+    private boolean referenceImageBehind;
+    private float referenceImageOpacity = 0.45F;
+    private Link referenceImageLink;
 
     public UIFilmPreview(UIFilmPanel filmPanel)
     {
         this.panel = filmPanel;
+        this.ensureReferenceFolder();
 
         this.icons = UI.row(0, 0, CONTROL_BAR_HEIGHT);
         this.icons.row(0).resize().height(CONTROL_BAR_HEIGHT);
@@ -149,6 +163,30 @@ public class UIFilmPreview extends UIElement
         this.onionSkin.tooltip(UIKeys.FILM_CONTROLLER_ONION_SKIN_TITLE);
         this.motionPath = new UIIcon(Icons.CURVES, (b) -> this.openMotionPath());
         this.motionPath.tooltip(UIKeys.FILM_CONTROLLER_MOTION_PATH_TITLE);
+        this.compactTools = new UIIcon(Icons.FOLDER, (b) -> this.openCompactTools());
+        this.compactTools.tooltip(IKey.constant("Preview tools"));
+        this.referenceImage = new UIIcon(Icons.IMAGE, (b) ->
+        {
+            if (this.referenceImageLink == null)
+            {
+                this.openReferenceSettings();
+            }
+            else
+            {
+                this.referenceImageEnabled = !this.referenceImageEnabled;
+            }
+        });
+        this.referenceImage.tooltip(IKey.constant("Reference image"));
+        this.referenceImage.context((menu) ->
+        {
+            menu.action(Icons.IMAGE, IKey.constant("Reference settings..."), () -> this.openReferenceSettings());
+            menu.action(Icons.FOLDER, IKey.constant("Open reference folder"), () -> UIUtils.openFolder(this.getReferenceFolder()));
+            menu.action(Icons.REFRESH, IKey.constant("Clear reference"), () ->
+            {
+                this.referenceImageLink = null;
+                this.referenceImageEnabled = false;
+            });
+        });
         this.plause = new UIIcon(() -> this.panel.isRunning() ? Icons.PAUSE : Icons.PLAY, (b) -> this.panel.togglePlayback());
         this.plause.tooltip(UIKeys.CAMERA_EDITOR_KEYS_EDITOR_PLAUSE);
         this.plause.context((menu) ->
@@ -331,8 +369,42 @@ public class UIFilmPreview extends UIElement
         this.centerLinesMove.tooltip(mchorse.bbs_mod.l10n.keys.IKey.constant("Move center lines (drag in preview)"));
         this.centerLinesMove.context((menu) -> menu.action(Icons.REFRESH, mchorse.bbs_mod.l10n.keys.IKey.constant("Reset axis"), this::resetCenterLines));
 
-        this.iconRow.add(this.onionSkin, this.motionPath, this.plause, this.teleport, this.duplicatorTool, this.lassoTool, this.flight, this.gizmoFixedSize, this.control, this.perspective, this.recordReplay, this.recordVideo, this.centerLinesMove);
+        this.iconRow.add(this.compactTools, this.referenceImage, this.plause, this.teleport, this.flight, this.gizmoFixedSize, this.control, this.perspective, this.recordReplay, this.recordVideo);
         this.add(this.icons);
+    }
+
+    private File getReferenceFolder()
+    {
+        return new File(BBSMod.getAssetsFolder(), REFERENCE_FOLDER);
+    }
+
+    private Link getReferenceFolderLink()
+    {
+        return Link.assets(REFERENCE_FOLDER + "/");
+    }
+
+    private void ensureReferenceFolder()
+    {
+        this.getReferenceFolder().mkdirs();
+    }
+
+    private void openCompactTools()
+    {
+        this.getContext().replaceContextMenu((menu) ->
+        {
+            menu.action(Icons.ONION_SKIN, UIKeys.FILM_CONTROLLER_ONION_SKIN_TITLE, this::openOnionSkin);
+            menu.action(Icons.CURVES, UIKeys.FILM_CONTROLLER_MOTION_PATH_TITLE, this::openMotionPath);
+            menu.action(Icons.COPY, IKey.constant("Replay duplicator"), this.duplicatorActive, () -> this.setDuplicatorActive(!this.duplicatorActive));
+            menu.action(Icons.POINTER, IKey.constant("Lasso select"), this.lassoActive, () -> this.setLassoActive(!this.lassoActive));
+            menu.action(Icons.ALL_DIRECTIONS, IKey.constant("Move center lines"), this.centerLinesMoveActive, () -> this.setCenterLinesMoveActive(!this.centerLinesMoveActive));
+            menu.action(Icons.REFRESH, IKey.constant("Reset center lines"), this::resetCenterLines);
+        });
+    }
+
+    private void openReferenceSettings()
+    {
+        this.ensureReferenceFolder();
+        UIOverlay.addOverlay(this.getContext(), new UIReferenceImageOverlayPanel(this), 360, 0.8F);
     }
 
     private void exportQueueFromTabs()
@@ -750,9 +822,19 @@ public class UIFilmPreview extends UIElement
         camera.projection.set(this.panel.lastProjection);
         context.batcher.flush();
 
+        if (this.referenceImageEnabled && this.referenceImageBehind)
+        {
+            this.renderReferenceImage(context, area);
+        }
+
         if (texture != null)
         {
             context.batcher.texturedBox(texture.id, Colors.WHITE, area.x, area.y, area.w, area.h, 0, texture.height, texture.width, 0, texture.width, texture.height);
+        }
+
+        if (this.referenceImageEnabled && !this.referenceImageBehind)
+        {
+            this.renderReferenceImage(context, area);
         }
 
         this.renderCursor(context);
@@ -858,11 +940,17 @@ public class UIFilmPreview extends UIElement
         if (this.panel.getController().isControlling()) UIDashboardPanels.renderHighlight(context.batcher, this.control.area);
         if (this.panel.getController().isRecording()) UIDashboardPanels.renderHighlight(context.batcher, this.recordReplay.area);
         if (this.panel.recorder.isRecording()) UIDashboardPanels.renderHighlight(context.batcher, this.recordVideo.area);
-        if (this.panel.getController().getOnionSkin().enabled.get()) UIDashboardPanels.renderHighlight(context.batcher, this.onionSkin.area);
-        if (this.panel.getController().getMotionPath().enabled.get()) UIDashboardPanels.renderHighlight(context.batcher, this.motionPath.area);
-        if (this.duplicatorActive) UIDashboardPanels.renderHighlight(context.batcher, this.duplicatorTool.area);
-        if (this.lassoActive) UIDashboardPanels.renderHighlight(context.batcher, this.lassoTool.area);
-        if (this.centerLinesMoveActive) UIDashboardPanels.renderHighlight(context.batcher, this.centerLinesMove.area);
+        if (this.referenceImageEnabled) UIDashboardPanels.renderHighlight(context.batcher, this.referenceImage.area);
+        if (
+            this.panel.getController().getOnionSkin().enabled.get()
+                || this.panel.getController().getMotionPath().enabled.get()
+                || this.duplicatorActive
+                || this.lassoActive
+                || this.centerLinesMoveActive
+        )
+        {
+            UIDashboardPanels.renderHighlight(context.batcher, this.compactTools.area);
+        }
 
         /* While the user is dragging out the lasso, sample the cursor every
          * frame so the polyline keeps up with the mouse. UIElement doesn't
@@ -906,6 +994,102 @@ public class UIFilmPreview extends UIElement
         context.batcher.clip(this.area, context);
         super.render(context);
         context.batcher.unclip(context);
+    }
+
+    private void renderReferenceImage(UIContext context, Area area)
+    {
+        if (this.referenceImageLink == null || this.referenceImageOpacity <= 0F)
+        {
+            return;
+        }
+
+        Texture texture = BBSModClient.getTextures().getTexture(this.referenceImageLink);
+
+        if (texture == null || !texture.isValid() || texture == BBSModClient.getTextures().getError())
+        {
+            return;
+        }
+
+        float scale = Math.min(area.w / (float) Math.max(1, texture.width), area.h / (float) Math.max(1, texture.height));
+        float w = texture.width * scale;
+        float h = texture.height * scale;
+        float x = area.x + (area.w - w) / 2F;
+        float y = area.y + (area.h - h) / 2F;
+        int color = Colors.setA(Colors.WHITE, MathUtils.clamp(this.referenceImageOpacity, 0F, 1F));
+
+        context.batcher.texturedBox(texture, color, x, y, w, h, 0, 0, texture.width, texture.height, texture.width, texture.height);
+    }
+
+    private static class UIReferenceImageOverlayPanel extends UIMessageBarOverlayPanel
+    {
+        private final UIFilmPreview preview;
+        private final UIFileLinkList list;
+        private final UITrackpad opacity;
+        private final UIIcon mode;
+        private final UIIcon folder;
+
+        public UIReferenceImageOverlayPanel(UIFilmPreview preview)
+        {
+            super(IKey.constant("Reference image"), IKey.constant("Pick a PNG from the reference_images folder."));
+
+            this.preview = preview;
+            this.confirm.label = IKey.constant("Use image");
+            this.confirm.w(100);
+
+            this.folder = new UIIcon(Icons.FOLDER, (b) -> UIUtils.openFolder(preview.getReferenceFolder()));
+            this.folder.tooltip(IKey.constant("Open reference folder"), Direction.LEFT);
+            this.icons.add(this.folder);
+
+            this.mode = new UIIcon(() -> preview.referenceImageBehind ? Icons.POSE : Icons.IMAGE, (b) ->
+            {
+                preview.referenceImageBehind = !preview.referenceImageBehind;
+                this.refreshModeTooltip();
+            });
+            this.icons.add(this.mode);
+            this.refreshModeTooltip();
+
+            this.opacity = new UITrackpad((value) -> preview.referenceImageOpacity = MathUtils.clamp(value.floatValue(), 0F, 1F));
+            this.opacity.limit(0D, 1D);
+            this.opacity.setValue(preview.referenceImageOpacity);
+            this.opacity.tooltip(IKey.constant("Transparency / opacity"));
+            this.opacity.relative(this.content).x(6).y(36).w(1F, -12);
+
+            this.list = new UIFileLinkList((link) ->
+            {
+                preview.referenceImageLink = link;
+                preview.referenceImageEnabled = true;
+            });
+            this.list.filter((link) -> link.path.endsWith("/") || link.path.toLowerCase(java.util.Locale.ROOT).endsWith(".png"));
+            this.list.background();
+            this.list.relative(this.content).xy(6, 62).w(1F, -12).h(1F, -96);
+            this.list.setPath(preview.getReferenceFolderLink(), false);
+
+            if (preview.referenceImageLink != null)
+            {
+                this.list.setCurrent(preview.referenceImageLink, true);
+            }
+
+            this.content.add(this.opacity, this.list);
+        }
+
+        private void refreshModeTooltip()
+        {
+            this.mode.tooltip(IKey.constant(this.preview.referenceImageBehind ? "Mode: behind preview" : "Mode: transparent overlay"), Direction.LEFT);
+        }
+
+        @Override
+        public void confirm()
+        {
+            UIFileLinkList.FileLink file = this.list.getCurrentFirst();
+
+            if (file != null && !file.folder && file.link.path.toLowerCase(java.util.Locale.ROOT).endsWith(".png"))
+            {
+                this.preview.referenceImageLink = file.link;
+                this.preview.referenceImageEnabled = true;
+            }
+
+            super.confirm();
+        }
     }
 
     private void renderCursor(UIContext context)

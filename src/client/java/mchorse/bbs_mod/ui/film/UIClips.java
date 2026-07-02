@@ -191,6 +191,8 @@ public class UIClips extends UIElement
 
         Supplier<Boolean> canUseKeybinds = () -> this.delegate.canUseKeybinds() && !this.hasEmbeddedView();
         Supplier<Boolean> canUseKeybindsSelected = () -> this.delegate.getClip() != null && canUseKeybinds.get();
+        Supplier<Boolean> canCopyClips = () -> canUseKeybinds.get() && this.copyPasteController.canCopy();
+        Supplier<Boolean> canPasteClips = () -> canUseKeybinds.get() && this.copyPasteController.canPaste();
 
         this.keys().register(Keys.KEYFRAMES_MAXIMIZE, this::resetView).category(KEYS_CATEGORY);
         this.keys().register(Keys.DESELECT, () -> this.pickClip(null)).category(KEYS_CATEGORY).active(canUseKeybindsSelected);
@@ -200,13 +202,13 @@ public class UIClips extends UIElement
         this.keys().register(Keys.COPY, () ->
         {
             if (this.copyPasteController.copy()) UIUtils.playClick();
-        }).category(KEYS_CATEGORY).active(canUseKeybindsSelected);
+        }).category(KEYS_CATEGORY).active(canCopyClips);
         this.keys().register(Keys.PASTE, () ->
         {
             UIContext context = this.getContext();
 
             if (this.copyPasteController.paste(context.mouseX, context.mouseY)) UIUtils.playClick();
-        }).category(KEYS_CATEGORY).active(canUseKeybinds);
+        }).category(KEYS_CATEGORY).active(canPasteClips);
         this.keys().register(Keys.PRESETS, () ->
         {
             UIContext context = this.getContext();
@@ -1454,6 +1456,23 @@ public class UIClips extends UIElement
         this.grabbedData.clear();
 
         return super.subMouseReleased(context);
+    }
+
+    public void clearInteractionState()
+    {
+        this.grabMode = 0;
+        this.canGrab = false;
+        this.grabbing = false;
+        this.scrubbing = false;
+        this.scrolling = false;
+        this.selecting = false;
+        this.selectingLoop = -1;
+        this.vertical.dragging = false;
+
+        this.grabbedClips = Collections.emptyList();
+        this.otherClips = Collections.emptyList();
+        this.snappingPoints.clear();
+        this.grabbedData.clear();
     }
 
     @Override

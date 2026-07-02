@@ -2,6 +2,7 @@ package mchorse.bbs_mod.mixin;
 
 import mchorse.bbs_mod.BBSMod;
 import mchorse.bbs_mod.actions.SuperFakePlayer;
+import mchorse.bbs_mod.actions.types.item.ItemActionClip;
 import mchorse.bbs_mod.actions.types.item.ItemPickupActionClip;
 import net.minecraft.entity.ItemEntity;
 import net.minecraft.entity.player.PlayerEntity;
@@ -10,10 +11,20 @@ import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 @Mixin(ItemEntity.class)
 public class ItemEntityMixin
 {
+    @Inject(method = "canMerge", at = @At("HEAD"), cancellable = true)
+    private void bbs$preventReplayItemMerging(CallbackInfoReturnable<Boolean> info)
+    {
+        if (ItemActionClip.isReplayItem((ItemEntity) (Object) this))
+        {
+            info.setReturnValue(false);
+        }
+    }
+
     @Inject(method = "onPlayerCollision", at = @At("HEAD"))
     public void onPlayerCollisionStart(PlayerEntity player, CallbackInfo info)
     {

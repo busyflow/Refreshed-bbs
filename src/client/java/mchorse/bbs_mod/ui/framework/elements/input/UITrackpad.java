@@ -25,7 +25,6 @@ import mchorse.bbs_mod.ui.framework.elements.input.text.UIBaseTextbox;
 import mchorse.bbs_mod.ui.framework.elements.utils.FontRenderer;
 import mchorse.bbs_mod.ui.utils.Area;
 import mchorse.bbs_mod.ui.utils.UIConstants;
-import mchorse.bbs_mod.ui.utils.icons.Icons;
 import mchorse.bbs_mod.utils.Factor;
 import mchorse.bbs_mod.utils.MathUtils;
 import mchorse.bbs_mod.utils.Timer;
@@ -711,17 +710,21 @@ public class UITrackpad extends UIBaseTextbox
             if (BBSSettings.enableTrackpadIncrements.get() || this.area.isInside(context))
             {
                 int arrowRadius = BBSSettings.sliderRoundness.get();
-                int plusColor = plus ? 0x22ffffff : 0;
-                int minusColor = minus ? 0x22ffffff : 0;
+                int plusColor = plus ? 0x22ffffff : 0x11000000;
+                int minusColor = minus ? 0x22ffffff : 0x11000000;
 
-                /* minusOne is the left button, plusOne the right — idle buttons paint nothing (they
-                 * show the shared body colour); only the hovered button gets the faint highlight,
-                 * with its OUTER corners rounded to follow the trackpad body. */
+                /* minusOne is the left button, plusOne the right. Keep the
+                 * actual -/+ glyphs visible so trackpads read as steppers. */
                 context.batcher.roundBoxForced(this.minusOne.x, this.minusOne.y, this.minusOne.w, this.minusOne.h, minusColor, arrowRadius, 0, 0, arrowRadius);
                 context.batcher.roundBoxForced(this.plusOne.x, this.plusOne.y, this.plusOne.w, this.plusOne.h, plusColor, 0, arrowRadius, arrowRadius, 0);
 
-                context.batcher.icon(Icons.MOVE_LEFT, minus ? Colors.WHITE : Colors.setA(Colors.WHITE, 0.5F), x + (this.plusOne.w - Icons.MOVE_LEFT.w) / 2, y + (h - 16) / 2);
-                context.batcher.icon(Icons.MOVE_RIGHT, plus ? Colors.WHITE : Colors.setA(Colors.WHITE, 0.5F), x + w - this.minusOne.w + (this.minusOne.w - Icons.MOVE_RIGHT.w) / 2, y + (h - 16) / 2);
+                String minusLabel = "-";
+                String plusLabel = "+";
+                int minusText = minus ? Colors.WHITE : Colors.setA(Colors.WHITE, 0.78F);
+                int plusText = plus ? Colors.WHITE : Colors.setA(Colors.WHITE, 0.78F);
+
+                context.batcher.text(minusLabel, this.minusOne.mx(font.getWidth(minusLabel)), this.minusOne.my() - font.getHeight() / 2, minusText);
+                context.batcher.text(plusLabel, this.plusOne.mx(font.getWidth(plusLabel)), this.plusOne.my() - font.getHeight() / 2, plusText);
             }
         }
 

@@ -8,6 +8,7 @@ import mchorse.bbs_mod.data.types.BaseType;
 import mchorse.bbs_mod.entity.ActorEntity;
 import mchorse.bbs_mod.film.Film;
 import mchorse.bbs_mod.film.replays.Replay;
+import mchorse.bbs_mod.forms.entities.MCEntity;
 import mchorse.bbs_mod.forms.FormUtils;
 import mchorse.bbs_mod.forms.forms.Form;
 import mchorse.bbs_mod.morphing.Morph;
@@ -15,7 +16,6 @@ import mchorse.bbs_mod.network.ServerNetwork;
 import mchorse.bbs_mod.settings.values.base.BaseValue;
 import mchorse.bbs_mod.utils.CollectionUtils;
 import mchorse.bbs_mod.utils.DataPath;
-import mchorse.bbs_mod.utils.MathUtils;
 import net.minecraft.entity.EquipmentSlot;
 import net.minecraft.entity.LivingEntity;
 import net.minecraft.entity.MovementType;
@@ -193,7 +193,7 @@ public class ActionPlayer
         if (actor instanceof ServerPlayerEntity player)
         {
             int selectedSlot = player.getInventory().selectedSlot;
-            int slot = MathUtils.clamp(replay.keyframes.selectedSlot.interpolate(this.tick), 0, 8);
+            int slot = replay.keyframes.getSelectedSlotAt(tick, selectedSlot);
 
             if (selectedSlot != slot)
             {
@@ -219,6 +219,29 @@ public class ActionPlayer
         actor.setVelocity(vx, vy, vz);
 
         actor.fallDistance = replay.keyframes.fall.interpolate(tick).floatValue();
+        this.applyRecordedUseState(actor, replay, tick);
+    }
+
+    private void applyRecordedUseState(LivingEntity actor, Replay replay, float tick)
+    {
+        MCEntity entity = actor instanceof ActorEntity actorEntity ? actorEntity.getEntity() : new MCEntity(actor);
+
+        if (!replay.keyframes.isUsingItem.isEmpty())
+        {
+            boolean usingNow = replay.keyframes.isUsingItem.interpolate(tick).doubleValue() > 0.5D;
+            int handIndex = (int) Math.round(replay.keyframes.usingHand.interpolate(tick).doubleValue());
+            int useTimeTicks = (int) Math.round(replay.keyframes.useTime.interpolate(tick).doubleValue());
+
+            entity.setItemUseState(usingNow, handIndex, useTimeTicks);
+        }
+
+        if (!replay.keyframes.handSwingTicks.isEmpty())
+        {
+            int swingTicks = (int) Math.round(replay.keyframes.handSwingTicks.interpolate(tick).doubleValue());
+            int handIndex = (int) Math.round(replay.keyframes.swingHand.interpolate(tick).doubleValue());
+
+            entity.setHandSwingState(swingTicks > 0, swingTicks, handIndex);
+        }
     }
 
     public boolean tick()

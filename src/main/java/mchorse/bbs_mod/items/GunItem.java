@@ -60,6 +60,7 @@ public class GunItem extends Item
                 projectile.setProperties(properties);
                 projectile.setForm(FormUtils.copy(properties.projectileForm));
                 projectile.setPos(owner.getX(), owner.getY() + owner.getEyeHeight(owner.getPose()), owner.getZ());
+                projectile.setOwner(owner);
                 projectile.setVelocity(owner, pitch, yaw, 0F, properties.speed, 0F);
                 projectile.calculateDimensions();
 

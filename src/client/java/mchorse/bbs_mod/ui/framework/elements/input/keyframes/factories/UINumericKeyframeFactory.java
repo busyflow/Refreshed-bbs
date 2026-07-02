@@ -145,6 +145,16 @@ public abstract class UINumericKeyframeFactory<T extends Number> extends UIKeyfr
             this.setValue(this.editingInitialValue);
         }
     }
+
+    @Override
+    public void clearInteractionState()
+    {
+        super.clearInteractionState();
+
+        this.stopEditingMode(true);
+        this.recordingMode = false;
+        this.recordingInitialized = false;
+    }
     
     @Override
     public boolean subMouseClicked(UIContext context)

@@ -1,19 +1,24 @@
 package mchorse.bbs_mod.ui.framework.elements.input.keyframes.factories;
 
 import mchorse.bbs_mod.ui.film.UIFilmPanel;
+import mchorse.bbs_mod.graphics.window.Window;
 import mchorse.bbs_mod.ui.framework.UIContext;
 import mchorse.bbs_mod.ui.framework.elements.input.UIPropTransform;
 import mchorse.bbs_mod.utils.Axis;
 import mchorse.bbs_mod.utils.MathUtils;
+import mchorse.bbs_mod.ui.utils.GizmoDrag;
 import mchorse.bbs_mod.utils.joml.Vectors;
 import mchorse.bbs_mod.utils.pose.Transform;
 import org.joml.Vector3d;
+import org.lwjgl.glfw.GLFW;
 
 import java.util.List;
 import java.util.function.Consumer;
 
 public abstract class UIKeyframePropTransform extends UIPropTransform
 {
+    private boolean livePlaybackEditingPrepared;
+
     protected abstract void applyToSelection(Consumer<Transform> consumer);
 
     protected abstract void applyDuringRecording(int tick, Consumer<Transform> consumer);
@@ -49,7 +54,7 @@ public abstract class UIKeyframePropTransform extends UIPropTransform
 
         return panel != null
             && (panel.getController().isTransformRecording()
-                || this.isLivePlaybackRecording());
+                || this.isLivePlaybackGizmoRecording());
     }
 
     protected boolean isLivePlaybackRecording()
@@ -61,6 +66,11 @@ public abstract class UIKeyframePropTransform extends UIPropTransform
             && panel.replayEditor.isVisible()
             && panel.isRunning()
             && !panel.getController().isTransformRecording();
+    }
+
+    protected boolean isLivePlaybackGizmoRecording()
+    {
+        return this.isLivePlaybackRecording() && this.hasActiveGizmoModifier();
     }
 
     protected boolean supportsLivePlaybackRecording()
@@ -89,7 +99,7 @@ public abstract class UIKeyframePropTransform extends UIPropTransform
 
     private void prepareLivePlaybackRecording()
     {
-        if (!this.isLivePlaybackRecording())
+        if (!this.isLivePlaybackGizmoRecording())
         {
             return;
         }
@@ -101,6 +111,105 @@ public abstract class UIKeyframePropTransform extends UIPropTransform
             panel.getController().beginLivePlaybackRecordingSession();
             panel.getController().prepareLivePlaybackRecordingTick();
         }
+    }
+
+    public void prepareForLivePlaybackGizmo()
+    {
+        if (!this.isLivePlaybackGizmoRecording())
+        {
+            return;
+        }
+
+        this.prepareLivePlaybackRecording();
+        this.syncTargetTransform();
+    }
+
+    public void prepareActiveEditForLivePlayback(UIContext context)
+    {
+        if (!this.isLivePlaybackRecording())
+        {
+            this.livePlaybackEditingPrepared = false;
+
+            return;
+        }
+
+        if (!this.isEditing() || this.livePlaybackEditingPrepared)
+        {
+            return;
+        }
+
+        Transform current = this.getTransform();
+
+        if (current == null)
+        {
+            return;
+        }
+
+        Transform snapshot = current.copy();
+
+        this.prepareLivePlaybackRecording();
+        this.applyDuringRecording(this.getRecordingTick(), (transform) -> transform.copy(snapshot));
+        this.syncTargetTransform();
+        this.reanchorEditingDrag(context);
+
+        this.livePlaybackEditingPrepared = true;
+    }
+
+    @Override
+    public void render(UIContext context)
+    {
+        this.prepareActiveEditForLivePlayback(context);
+
+        super.render(context);
+    }
+
+    @Override
+    public boolean shouldStopGizmo()
+    {
+        return !this.isLivePlaybackRecording()
+            || GLFW.glfwGetMouseButton(Window.getWindow(), GLFW.GLFW_MOUSE_BUTTON_LEFT) != GLFW.GLFW_PRESS;
+    }
+
+    @Override
+    public void enableMode(int mode)
+    {
+        super.enableMode(mode);
+        this.prepareForLivePlaybackGizmo();
+    }
+
+    @Override
+    public void enableMode(int mode, Axis axis, Axis axis2, GizmoDrag drag)
+    {
+        super.enableMode(mode, axis, axis2, drag);
+        this.prepareForLivePlaybackGizmo();
+    }
+
+    @Override
+    public void enableTrackball(GizmoDrag drag, boolean hotkeyMode)
+    {
+        super.enableTrackball(drag, hotkeyMode);
+        this.prepareForLivePlaybackGizmo();
+    }
+
+    @Override
+    public void enableArcball(GizmoDrag drag, boolean hotkeyMode)
+    {
+        super.enableArcball(drag, hotkeyMode);
+        this.prepareForLivePlaybackGizmo();
+    }
+
+    @Override
+    public void enableViewRotate(GizmoDrag drag, boolean hotkeyMode)
+    {
+        super.enableViewRotate(drag, hotkeyMode);
+        this.prepareForLivePlaybackGizmo();
+    }
+
+    @Override
+    public void enableScreenTranslate(GizmoDrag drag, boolean hotkeyMode)
+    {
+        super.enableScreenTranslate(drag, hotkeyMode);
+        this.prepareForLivePlaybackGizmo();
     }
 
     protected void applyToTarget(Consumer<Transform> consumer)

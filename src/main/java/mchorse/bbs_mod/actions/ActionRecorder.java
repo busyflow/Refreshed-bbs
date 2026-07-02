@@ -17,6 +17,8 @@ public class ActionRecorder
     private int tick;
     private int countdown;
     private int initialTick;
+    private boolean wasHandSwinging;
+    private int lastHandSwingTicks;
 
     public ActionRecorder(Film film, ServerPlayerEntity entity, int tick, int countdown)
     {
@@ -78,7 +80,11 @@ public class ActionRecorder
             return;
         }
 
-        if (player.handSwingTicks == -1)
+        boolean swinging = player.handSwinging;
+        boolean restartedSwing = this.wasHandSwinging && player.handSwingTicks < this.lastHandSwingTicks;
+        boolean startedSwing = swinging && (!this.wasHandSwinging || restartedSwing);
+
+        if (startedSwing)
         {
             this.add(new SwipeActionClip());
 
@@ -91,6 +97,8 @@ public class ActionRecorder
             }
         }
 
+        this.wasHandSwinging = swinging;
+        this.lastHandSwingTicks = player.handSwingTicks;
         this.tick += 1;
     }
 }

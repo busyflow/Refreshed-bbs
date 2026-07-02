@@ -24,6 +24,7 @@ import com.mojang.blaze3d.systems.VertexSorter;
 
 import io.netty.util.collection.IntObjectHashMap;
 import io.netty.util.collection.IntObjectMap;
+import mchorse.bbs_mod.BBSMod;
 import mchorse.bbs_mod.BBSModClient;
 import mchorse.bbs_mod.BBSSettings;
 import mchorse.bbs_mod.actions.ActionState;
@@ -51,6 +52,7 @@ import mchorse.bbs_mod.graphics.Draw;
 import mchorse.bbs_mod.graphics.texture.Texture;
 import mchorse.bbs_mod.graphics.window.Window;
 import mchorse.bbs_mod.l10n.keys.IKey;
+import mchorse.bbs_mod.mixin.LivingEntityAccessor;
 import mchorse.bbs_mod.mixin.client.ClientPlayerInteractionManagerAccessor;
 import mchorse.bbs_mod.mixin.client.MinecraftClientAccessor;
 import mchorse.bbs_mod.morphing.Morph;
@@ -58,6 +60,7 @@ import mchorse.bbs_mod.network.ClientNetwork;
 import mchorse.bbs_mod.resources.Link;
 import mchorse.bbs_mod.settings.values.IValueListener;
 import mchorse.bbs_mod.settings.values.base.BaseValue;
+import mchorse.bbs_mod.settings.values.core.ValueGroup;
 import mchorse.bbs_mod.settings.values.ui.ValueOnionSkin;
 import mchorse.bbs_mod.settings.values.ui.ValueMotionPath;
 import mchorse.bbs_mod.ui.Keys;
@@ -77,6 +80,7 @@ import mchorse.bbs_mod.ui.framework.elements.input.UIPropTransform;
 import mchorse.bbs_mod.ui.framework.elements.input.keyframes.UIKeyframeEditor;
 import mchorse.bbs_mod.ui.framework.elements.input.keyframes.UIKeyframeSheet;
 import mchorse.bbs_mod.ui.framework.elements.input.keyframes.factories.UIKeyframeFactory;
+import mchorse.bbs_mod.ui.framework.elements.input.keyframes.factories.UIKeyframePropTransform;
 import mchorse.bbs_mod.ui.framework.elements.input.keyframes.factories.UITransformKeyframeFactory;
 import mchorse.bbs_mod.ui.framework.elements.overlay.UIOverlay;
 import mchorse.bbs_mod.ui.framework.elements.utils.FontRenderer;
@@ -99,10 +103,13 @@ import mchorse.bbs_mod.utils.PlayerUtils;
 import mchorse.bbs_mod.utils.RayTracing;
 import mchorse.bbs_mod.utils.colors.Colors;
 import mchorse.bbs_mod.utils.clips.Clip;
+import mchorse.bbs_mod.utils.undo.IUndo;
 import mchorse.bbs_mod.utils.joml.Matrices;
 import mchorse.bbs_mod.utils.keyframes.Keyframe;
 import mchorse.bbs_mod.utils.keyframes.KeyframeChannel;
 import mchorse.bbs_mod.utils.keyframes.KeyframeSegment;
+import mchorse.bbs_mod.utils.keyframes.factories.IKeyframeFactory;
+import mchorse.bbs_mod.utils.keyframes.factories.KeyframeFactories;
 import mchorse.bbs_mod.utils.pose.Transform;
 import net.fabricmc.fabric.api.client.rendering.v1.WorldRenderContext;
 import net.minecraft.client.MinecraftClient;
@@ -114,8 +121,11 @@ import net.minecraft.client.option.GameOptions;
 import net.minecraft.client.util.InputUtil;
 import net.minecraft.client.util.math.MatrixStack;
 import net.minecraft.entity.player.PlayerInventory;
+import net.minecraft.item.BlockItem;
 import net.minecraft.item.ItemStack;
+import net.minecraft.item.Items;
 import net.minecraft.network.packet.c2s.play.PlayerActionC2SPacket;
+import net.minecraft.util.ActionResult;
 import net.minecraft.util.Hand;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.math.Direction;
@@ -136,6 +146,7 @@ public class UIFilmController extends UIElement implements GizmoViewport
     private static final int HOTBAR_SLOT_SIZE = 22;
     private static final int HOTBAR_SLOT_GAP = 2;
     private static final int HOTBAR_OFFHAND_GAP = 8;
+    private static final int HANDS_ON_SWING_RESTART_TICKS = 3;
     private static final int REPLAY_STENCIL_OFFSET = Gizmo.STENCIL_MAX + 1;
 
     public final UIFilmPanel panel;
@@ -148,6 +159,8 @@ public class UIFilmController extends UIElement implements GizmoViewport
     private final Vector2i lastMouse = new Vector2i();
     private int mouseMode;
     private final Vector2f mouseStick = new Vector2f();
+    private boolean handsOnAttackHeld;
+    private boolean handsOnUseHeld;
 
     /* Recording state */
     private IEntity previousEntity;
@@ -170,6 +183,8 @@ public class UIFilmController extends UIElement implements GizmoViewport
     private int livePlaybackRecordingLastTick = Integer.MIN_VALUE;
     private int livePlaybackRecordingOverwriteTick = Integer.MIN_VALUE;
     private int livePlaybackRecordingStartTick = Integer.MIN_VALUE;
+    private IUndo<ValueGroup> livePlaybackRecordingReturnUndo;
+    private int livePlaybackRecordingReturnTick = Integer.MIN_VALUE;
     private Set<KeyframeChannel<?>> livePlaybackRecordingInitialized = new HashSet<>();
 
     /* Replay and group picking */
@@ -620,16 +635,12 @@ public class UIFilmController extends UIElement implements GizmoViewport
         Replay replay = this.livePlaybackRecordingReplay;
         Map<Replay, BaseType> oldData = new LinkedHashMap<>(this.livePlaybackRecordingOld);
         int undoMarker = this.livePlaybackRecordingUndoMarker;
+        int startTick = this.livePlaybackRecordingStartTick;
 
         if (replay == null || oldData.isEmpty())
         {
-            this.livePlaybackRecordingReplay = null;
-            this.livePlaybackRecordingOld.clear();
-            this.livePlaybackRecordingUndoMarker = -1;
-            this.livePlaybackRecordingLastTick = Integer.MIN_VALUE;
-            this.livePlaybackRecordingOverwriteTick = Integer.MIN_VALUE;
-            this.livePlaybackRecordingStartTick = Integer.MIN_VALUE;
-            this.livePlaybackRecordingInitialized.clear();
+            this.clearLivePlaybackRecordingState();
+            this.releaseLivePlaybackRecordingInteractions();
 
             return;
         }
@@ -655,13 +666,7 @@ public class UIFilmController extends UIElement implements GizmoViewport
             newData.put(target, target.toData());
         }
 
-        this.livePlaybackRecordingReplay = null;
-        this.livePlaybackRecordingOld.clear();
-        this.livePlaybackRecordingUndoMarker = -1;
-        this.livePlaybackRecordingLastTick = Integer.MIN_VALUE;
-        this.livePlaybackRecordingOverwriteTick = Integer.MIN_VALUE;
-        this.livePlaybackRecordingStartTick = Integer.MIN_VALUE;
-        this.livePlaybackRecordingInitialized.clear();
+        this.clearLivePlaybackRecordingState();
 
         for (Map.Entry<Replay, BaseType> entry : oldData.entrySet())
         {
@@ -682,12 +687,70 @@ public class UIFilmController extends UIElement implements GizmoViewport
         if (undoHandler != null)
         {
             undoHandler.submitUndo();
+            this.rememberLivePlaybackRecordingUndo(undoHandler, undoMarker, startTick);
         }
 
         if (this.panel.replayEditor.getReplay() == replay)
         {
             this.panel.replayEditor.setReplay(replay, false, false);
         }
+
+        this.releaseLivePlaybackRecordingInteractions();
+    }
+
+    public void clearLivePlaybackRecordingUndoReturn()
+    {
+        this.livePlaybackRecordingReturnUndo = null;
+        this.livePlaybackRecordingReturnTick = Integer.MIN_VALUE;
+    }
+
+    public void returnCursorAfterLivePlaybackRecordingUndo(IUndo<ValueGroup> undo)
+    {
+        if (undo == null || undo != this.livePlaybackRecordingReturnUndo || this.livePlaybackRecordingReturnTick == Integer.MIN_VALUE)
+        {
+            return;
+        }
+
+        if (BBSSettings.recordingReturnPlayheadAfterLiveUndo == null || !BBSSettings.recordingReturnPlayheadAfterLiveUndo.get())
+        {
+            return;
+        }
+
+        this.panel.setCursor(this.livePlaybackRecordingReturnTick);
+    }
+
+    private void rememberLivePlaybackRecordingUndo(UIFilmUndoHandler undoHandler, int undoMarker, int startTick)
+    {
+        if (undoHandler.getUndoManager().getCurrentUndoIndex() <= undoMarker || startTick == Integer.MIN_VALUE)
+        {
+            return;
+        }
+
+        this.livePlaybackRecordingReturnUndo = undoHandler.getUndoManager().getCurrentUndo();
+        this.livePlaybackRecordingReturnTick = Math.max(0, startTick);
+    }
+
+    private void clearLivePlaybackRecordingState()
+    {
+        this.livePlaybackRecordingReplay = null;
+        this.livePlaybackRecordingOld.clear();
+        this.livePlaybackRecordingUndoMarker = -1;
+        this.livePlaybackRecordingLastTick = Integer.MIN_VALUE;
+        this.livePlaybackRecordingOverwriteTick = Integer.MIN_VALUE;
+        this.livePlaybackRecordingStartTick = Integer.MIN_VALUE;
+        this.livePlaybackRecordingInitialized.clear();
+    }
+
+    private void releaseLivePlaybackRecordingInteractions()
+    {
+        if (BBSSettings.recordingFreePlayheadAfterLiveRecording == null || !BBSSettings.recordingFreePlayheadAfterLiveRecording.get())
+        {
+            return;
+        }
+
+        this.stopGizmoInteraction();
+        this.orbit.stop();
+        this.panel.releaseLiveRecordingPlayhead();
     }
 
     private void captureLivePlaybackRecordingTargets()
@@ -770,6 +833,7 @@ public class UIFilmController extends UIElement implements GizmoViewport
     {
         List<UIKeyframeSheet> selectedSheets = new ArrayList<>();
         Keyframe<?> activeKeyframe = keyframeEditor.editor.getKeyframe();
+        IKeyframeFactory<?> activeFactory = activeKeyframe == null ? null : activeKeyframe.getFactory();
 
         for (UIKeyframeSheet sheet : keyframeEditor.view.getGraph().getSheets())
         {
@@ -778,7 +842,7 @@ public class UIFilmController extends UIElement implements GizmoViewport
                 continue;
             }
 
-            if (activeKeyframe != null && sheet.channel.getFactory() != activeKeyframe.getFactory())
+            if (!this.isLivePlaybackRecordingFactoryCompatible(activeFactory, sheet.channel.getFactory()))
             {
                 continue;
             }
@@ -787,6 +851,15 @@ public class UIFilmController extends UIElement implements GizmoViewport
         }
 
         return selectedSheets;
+    }
+
+    private boolean isLivePlaybackRecordingFactoryCompatible(IKeyframeFactory<?> activeFactory, IKeyframeFactory<?> sheetFactory)
+    {
+        /* Expanded pose rows use PoseTransform while the parent bbs:model row uses Pose. */
+        return activeFactory == null
+            || sheetFactory == activeFactory
+            || activeFactory == KeyframeFactories.POSE && sheetFactory == KeyframeFactories.POSE_TRANSFORM
+            || activeFactory == KeyframeFactories.POSE_TRANSFORM && sheetFactory == KeyframeFactories.POSE;
     }
 
     private void prepareLivePlaybackRecordingTick(List<UIKeyframeSheet> selectedSheets, int tick)
@@ -1297,6 +1370,17 @@ public class UIFilmController extends UIElement implements GizmoViewport
         this.gizmo.stop();
     }
 
+    public void prepareLivePlaybackGizmoEdit()
+    {
+        UIPropTransform transform = UIReplaysEditorUtils.getEditableTransform(this.panel.replayEditor.keyframeEditor);
+
+        if (transform instanceof UIKeyframePropTransform keyframeTransform)
+        {
+            keyframeTransform.prepareForLivePlaybackGizmo();
+            keyframeTransform.prepareActiveEditForLivePlayback(this.getContext());
+        }
+    }
+
     @Override
     protected boolean subMouseScrolled(UIContext context)
     {
@@ -1426,15 +1510,18 @@ public class UIFilmController extends UIElement implements GizmoViewport
 
         if (context.mouseButton == 0)
         {
+            this.handsOnAttackHeld = true;
             mc.options.attackKey.setPressed(true);
-            ((MinecraftClientAccessor) mc).bbs$doAttack();
+            this.triggerHandsOnSwing(mc);
+            this.pumpHandsOnAttack(mc);
 
             return true;
         }
         else if (context.mouseButton == 1)
         {
+            this.handsOnUseHeld = true;
             mc.options.useKey.setPressed(true);
-            ((MinecraftClientAccessor) mc).bbs$doItemUse();
+            this.pumpHandsOnUse(mc);
 
             return true;
         }
@@ -1495,13 +1582,26 @@ public class UIFilmController extends UIElement implements GizmoViewport
 
         if (context.mouseButton == 0)
         {
+            this.handsOnAttackHeld = false;
             mc.options.attackKey.setPressed(false);
+
+            if (mc.interactionManager != null)
+            {
+                this.pumpHandsOnBlockBreaking(mc, false);
+                mc.interactionManager.cancelBlockBreaking();
+            }
 
             return this.recording || this.controlled != null;
         }
         else if (context.mouseButton == 1)
         {
+            this.handsOnUseHeld = false;
             mc.options.useKey.setPressed(false);
+
+            if (mc.player != null && mc.interactionManager != null && mc.player.isUsingItem())
+            {
+                mc.interactionManager.stopUsingItem(mc.player);
+            }
 
             return this.recording || this.controlled != null;
         }
@@ -1586,6 +1686,220 @@ public class UIFilmController extends UIElement implements GizmoViewport
             && (this.recording || this.controlled != null)
             && context != null
             && !UIOverlay.has(context);
+    }
+
+    private void updateHandsOnGameplayInput()
+    {
+        MinecraftClient mc = MinecraftClient.getInstance();
+
+        if (!this.isHandsOnInputActive() || mc.player == null)
+        {
+            this.handsOnAttackHeld = false;
+            this.handsOnUseHeld = false;
+            mc.options.attackKey.setPressed(false);
+            mc.options.useKey.setPressed(false);
+
+            return;
+        }
+
+        if (this.handsOnAttackHeld)
+        {
+            boolean mining = this.isHandsOnMiningTarget(mc);
+
+            mc.options.attackKey.setPressed(mining);
+
+            if (mining)
+            {
+                this.refreshHandsOnHeldSwing(mc);
+                this.pumpHandsOnBlockBreaking(mc, true);
+            }
+            else
+            {
+                this.pumpHandsOnBlockBreaking(mc, false);
+            }
+        }
+
+        if (this.handsOnUseHeld)
+        {
+            mc.options.useKey.setPressed(true);
+            this.pumpHandsOnUse(mc);
+        }
+    }
+
+    private void pumpHandsOnAttack(MinecraftClient mc)
+    {
+        if (mc.player == null || mc.interactionManager == null)
+        {
+            return;
+        }
+
+        ((MinecraftClientAccessor) mc).bbs$doAttack();
+    }
+
+    private void pumpHandsOnBlockBreaking(MinecraftClient mc, boolean breaking)
+    {
+        if (mc.player == null || mc.interactionManager == null)
+        {
+            return;
+        }
+
+        ((MinecraftClientAccessor) mc).bbs$handleBlockBreaking(breaking);
+    }
+
+    private boolean isHandsOnMiningTarget(MinecraftClient mc)
+    {
+        return mc.crosshairTarget != null && mc.crosshairTarget.getType() == HitResult.Type.BLOCK;
+    }
+
+    private void triggerHandsOnSwing(MinecraftClient mc)
+    {
+        if (mc.player == null)
+        {
+            return;
+        }
+
+        mc.player.swingHand(Hand.MAIN_HAND);
+    }
+
+    private void refreshHandsOnHeldSwing(MinecraftClient mc)
+    {
+        if (mc.player == null)
+        {
+            return;
+        }
+
+        if (!mc.player.handSwinging || mc.player.handSwingTicks >= HANDS_ON_SWING_RESTART_TICKS)
+        {
+            this.triggerHandsOnSwing(mc);
+        }
+    }
+
+    private void pumpHandsOnUse(MinecraftClient mc)
+    {
+        if (mc.player == null || mc.interactionManager == null)
+        {
+            return;
+        }
+
+        ItemStack mainHandBeforeUse = mc.player.getStackInHand(Hand.MAIN_HAND).copy();
+
+        ((MinecraftClientAccessor) mc).bbs$doItemUse();
+        this.forceHandsOnShieldUse(mc, mainHandBeforeUse);
+    }
+
+    private void forceHandsOnShieldUse(MinecraftClient mc, ItemStack mainHandBeforeUse)
+    {
+        if (mc.player == null)
+        {
+            return;
+        }
+
+        Hand shieldHand = this.getHandsOnShieldHand(mc.player.getStackInHand(Hand.MAIN_HAND), mc.player.getStackInHand(Hand.OFF_HAND));
+
+        if (shieldHand == null)
+        {
+            return;
+        }
+
+        if (shieldHand == Hand.OFF_HAND && this.didMainHandConsumeUse(mc, mainHandBeforeUse))
+        {
+            return;
+        }
+
+        if (mc.player.isUsingItem() && !this.isShield(mc.player.getActiveItem()))
+        {
+            return;
+        }
+
+        ItemStack shield = mc.player.getStackInHand(shieldHand);
+        boolean alreadyBlocking = mc.player.isUsingItem()
+            && mc.player.getActiveHand() == shieldHand
+            && this.isShield(mc.player.getActiveItem());
+
+        if (!alreadyBlocking)
+        {
+            ActionResult result = mc.interactionManager.interactItem(mc.player, shieldHand);
+            boolean shieldStarted = result.isAccepted()
+                && mc.player.isUsingItem()
+                && mc.player.getActiveHand() == shieldHand
+                && this.isShield(mc.player.getActiveItem());
+
+            if (!shieldStarted)
+            {
+                if (mc.player.isUsingItem())
+                {
+                    mc.player.clearActiveItem();
+                }
+
+                mc.player.setCurrentHand(shieldHand);
+            }
+        }
+
+        if (mc.player instanceof LivingEntityAccessor accessor)
+        {
+            int maxUseTime = Math.max(1, shield.getMaxUseTime());
+            int elapsedUseTime = alreadyBlocking ? Math.max(0, mc.player.getItemUseTime()) : 0;
+
+            accessor.bbs$setLivingFlag(1, true);
+            accessor.bbs$setLivingFlag(2, shieldHand == Hand.OFF_HAND);
+            accessor.bbs$setActiveItemStack(shield);
+            accessor.bbs$setItemUseTimeLeft(Math.max(1, maxUseTime - elapsedUseTime));
+        }
+    }
+
+    private boolean didMainHandConsumeUse(MinecraftClient mc, ItemStack beforeUse)
+    {
+        if (mc.player == null || beforeUse == null || beforeUse.isEmpty() || this.isShield(beforeUse))
+        {
+            return false;
+        }
+
+        if (!ItemStack.areEqual(beforeUse, mc.player.getStackInHand(Hand.MAIN_HAND)))
+        {
+            return true;
+        }
+
+        if (beforeUse.getItem() == BBSMod.GUN_ITEM || this.isInstantUseProjectile(beforeUse) || this.isChargedCrossbow(beforeUse))
+        {
+            return true;
+        }
+
+        return beforeUse.getItem() instanceof BlockItem && this.isHandsOnUseTargetingBlock(mc);
+    }
+
+    private boolean isHandsOnUseTargetingBlock(MinecraftClient mc)
+    {
+        return mc.crosshairTarget != null && mc.crosshairTarget.getType() == HitResult.Type.BLOCK;
+    }
+
+    private boolean isInstantUseProjectile(ItemStack stack)
+    {
+        return stack.isOf(Items.SPLASH_POTION)
+            || stack.isOf(Items.LINGERING_POTION)
+            || stack.isOf(Items.SNOWBALL)
+            || stack.isOf(Items.EGG)
+            || stack.isOf(Items.ENDER_PEARL)
+            || stack.isOf(Items.EXPERIENCE_BOTTLE);
+    }
+
+    private boolean isChargedCrossbow(ItemStack stack)
+    {
+        return stack.isOf(Items.CROSSBOW) && net.minecraft.item.CrossbowItem.isCharged(stack);
+    }
+
+    private Hand getHandsOnShieldHand(ItemStack mainHand, ItemStack offHand)
+    {
+        if (this.isShield(offHand))
+        {
+            return Hand.OFF_HAND;
+        }
+
+        return this.isShield(mainHand) ? Hand.MAIN_HAND : null;
+    }
+
+    private boolean isShield(ItemStack stack)
+    {
+        return stack != null && stack.isOf(Items.SHIELD);
     }
 
     private void selectHotbarSlot(int slot)
@@ -1942,6 +2256,7 @@ public class UIFilmController extends UIElement implements GizmoViewport
 
         RunnerCameraController runner = this.panel.getRunner();
 
+        this.updateHandsOnGameplayInput();
         this.handleRecording(runner);
 
         if (this.editorController != null)
@@ -2206,7 +2521,7 @@ public class UIFilmController extends UIElement implements GizmoViewport
 
         if (!this.isHandsOnInputActive() && replay != null && !replay.keyframes.selectedSlot.isEmpty())
         {
-            return MathUtils.clamp(replay.keyframes.selectedSlot.interpolate(this.getHandsOnPreviewTick(replay)), 0, HOTBAR_SLOTS - 1);
+            return replay.keyframes.getSelectedSlotAt(this.getHandsOnPreviewTick(replay), inventory.selectedSlot);
         }
 
         return inventory.selectedSlot;
@@ -2615,12 +2930,24 @@ public class UIFilmController extends UIElement implements GizmoViewport
      */
     private boolean canShowGizmo()
     {
-        return UIBaseMenu.renderAxes && !this.isRecording() && (this.getBone() != null || this.getFirstPersonHandGizmoHand() != null);
+        return UIBaseMenu.renderAxes && (!this.isRecording() || this.canUseLivePlaybackGizmo()) && (this.getBone() != null || this.getFirstPersonHandGizmoHand() != null);
     }
 
     private boolean canShowFirstPersonHandGizmo()
     {
-        return UIBaseMenu.renderAxes && !this.isRecording() && this.getFirstPersonHandGizmoHand() != null;
+        return UIBaseMenu.renderAxes && (!this.isRecording() || this.canUseLivePlaybackGizmo()) && this.getFirstPersonHandGizmoHand() != null;
+    }
+
+    private boolean canUseLivePlaybackGizmo()
+    {
+        if (!this.panel.isRunning() || this.panel.replayEditor == null || !this.panel.replayEditor.isVisible())
+        {
+            return false;
+        }
+
+        UIPropTransform transform = UIReplaysEditorUtils.getEditableTransform(this.panel.replayEditor.keyframeEditor);
+
+        return transform instanceof UIKeyframePropTransform;
     }
 
     public Hand getFirstPersonHandGizmoHand()

@@ -35,6 +35,8 @@ import java.util.List;
  */
 public class LookActionClip extends ActionClip
 {
+    private static final float VANILLA_HEAD_BODY_LIMIT = 75F;
+
     /** Replay index in {@link Film#replays} to look at. {@code -1}
      *  disables this clip (no look-at is applied even if blends are
      *  non-zero). Stored as an int so renames of the target replay
@@ -177,18 +179,12 @@ public class LookActionClip extends ActionClip
         double ay = entity.getY();
         double az = entity.getZ();
 
-        double dx = tx - ax;
-        double dy = (ty + eyeTarget) - (ay + eyeSelf);
-        double dz = tz - az;
-        double horiz = Math.sqrt(dx * dx + dz * dz);
+        LookAngles look = computeLookAngles(tx - ax, (ty + eyeTarget) - (ay + eyeSelf), tz - az);
 
-        if (horiz < 1.0E-6D && Math.abs(dy) < 1.0E-6D)
+        if (look == null)
         {
             return;
         }
-
-        float lookYaw = (float) Math.toDegrees(Math.atan2(-dx, dz));
-        float lookPitch = (float) Math.toDegrees(-Math.atan2(dy, Math.max(horiz, 1.0E-6D)));
 
         /* PREVIOUS-tick look-at — uses the actor's and the target's
          * previous-tick positions (the same anchors the renderer Lerps
@@ -198,10 +194,11 @@ public class LookActionClip extends ActionClip
          * renderer zero to interpolate, producing a one-tick snap every
          * frame; setting prev to the previous tick's blended angle lets
          * Lerps.lerp(prev, current, transition) glide through sub-ticks. */
-        float yawBlendPrev = sample(this.yaw, localTick - 1F);
-        float pitchBlendPrev = sample(this.pitch, localTick - 1F);
-        float headYawBlendPrev = sample(this.headYaw, localTick - 1F);
-        float bodyYawBlendPrev = sample(this.bodyYaw, localTick - 1F);
+        float prevLocalTick = Math.max(0F, localTick - 1F);
+        float yawBlendPrev = sample(this.yaw, prevLocalTick);
+        float pitchBlendPrev = sample(this.pitch, prevLocalTick);
+        float headYawBlendPrev = sample(this.headYaw, prevLocalTick);
+        float bodyYawBlendPrev = sample(this.bodyYaw, prevLocalTick);
 
         double prevTx, prevTy, prevTz;
 
@@ -215,13 +212,12 @@ public class LookActionClip extends ActionClip
         double prevAy = entity.getPrevY();
         double prevAz = entity.getPrevZ();
 
-        double prevDx = prevTx - prevAx;
-        double prevDy = (prevTy + eyeTarget) - (prevAy + eyeSelf);
-        double prevDz = prevTz - prevAz;
-        double prevHoriz = Math.sqrt(prevDx * prevDx + prevDz * prevDz);
+        LookAngles prevLook = computeLookAngles(prevTx - prevAx, (prevTy + eyeTarget) - (prevAy + eyeSelf), prevTz - prevAz);
 
-        float lookYawPrev = (float) Math.toDegrees(Math.atan2(-prevDx, prevDz));
-        float lookPitchPrev = (float) Math.toDegrees(-Math.atan2(prevDy, Math.max(prevHoriz, 1.0E-6D)));
+        if (prevLook == null)
+        {
+            prevLook = look;
+        }
 
         float currYaw = entity.getYaw();
         float currPitch = entity.getPitch();
@@ -233,15 +229,33 @@ public class LookActionClip extends ActionClip
         float prevHeadYaw = entity.getPrevHeadYaw();
         float prevBodyYaw = entity.getPrevBodyYaw();
 
-        float newYaw = blendAngle(currYaw, lookYaw, yawBlend);
-        float newPitch = currPitch + (lookPitch - currPitch) * MathUtils.clamp(pitchBlend, 0F, 1F);
-        float newHeadYaw = blendAngle(currHeadYaw, lookYaw, headYawBlend);
-        float newBodyYaw = blendAngle(currBodyYaw, lookYaw, bodyYawBlend);
+        float newYaw = blendAngle(currYaw, look.yaw, yawBlend);
+        float newPitch = currPitch + (look.pitch - currPitch) * MathUtils.clamp(pitchBlend, 0F, 1F);
+        float newHeadYaw = blendAngle(currHeadYaw, look.yaw, headYawBlend);
+        float newBodyYaw = blendAngle(currBodyYaw, look.yaw, bodyYawBlend);
 
-        float newPrevYaw = blendAngle(prevYaw, lookYawPrev, yawBlendPrev);
-        float newPrevPitch = prevPitch + (lookPitchPrev - prevPitch) * MathUtils.clamp(pitchBlendPrev, 0F, 1F);
-        float newPrevHeadYaw = blendAngle(prevHeadYaw, lookYawPrev, headYawBlendPrev);
-        float newPrevBodyYaw = blendAngle(prevBodyYaw, lookYawPrev, bodyYawBlendPrev);
+        float newPrevYaw = blendAngle(prevYaw, prevLook.yaw, yawBlendPrev);
+        float newPrevPitch = prevPitch + (prevLook.pitch - prevPitch) * MathUtils.clamp(pitchBlendPrev, 0F, 1F);
+        float newPrevHeadYaw = blendAngle(prevHeadYaw, prevLook.yaw, headYawBlendPrev);
+        float newPrevBodyYaw = blendAngle(prevBodyYaw, prevLook.yaw, bodyYawBlendPrev);
+
+        if (usesVanillaNeckLimit(yawBlend, headYawBlend, bodyYawBlend))
+        {
+            newHeadYaw = unwrapAngle(currHeadYaw, look.yaw);
+            newBodyYaw = limitBodyYaw(currBodyYaw, look.yaw);
+            newYaw = newBodyYaw;
+        }
+
+        if (usesVanillaNeckLimit(yawBlendPrev, headYawBlendPrev, bodyYawBlendPrev))
+        {
+            newPrevHeadYaw = unwrapAngle(prevHeadYaw, prevLook.yaw);
+            newPrevBodyYaw = limitBodyYaw(prevBodyYaw, prevLook.yaw);
+            newPrevYaw = newPrevBodyYaw;
+        }
+
+        newYaw = unwrapAngle(newPrevYaw, newYaw);
+        newHeadYaw = unwrapAngle(newPrevHeadYaw, newHeadYaw);
+        newBodyYaw = unwrapAngle(newPrevBodyYaw, newBodyYaw);
 
         entity.setYaw(newYaw);
         entity.setPitch(newPitch);
@@ -281,12 +295,56 @@ public class LookActionClip extends ActionClip
         float b = MathUtils.clamp(blend, 0F, 1F);
 
         if (b <= 0F) return current;
-        if (b >= 1F) return target;
 
         float diff = ((target - current) % 360F + 540F) % 360F - 180F;
 
         return current + diff * b;
     }
+
+    private static LookAngles computeLookAngles(double dx, double dy, double dz)
+    {
+        double horiz = Math.sqrt(dx * dx + dz * dz);
+
+        if (horiz < 1.0E-6D && Math.abs(dy) < 1.0E-6D)
+        {
+            return null;
+        }
+
+        float yaw = (float) Math.toDegrees(Math.atan2(-dx, dz));
+        float pitch = (float) Math.toDegrees(-Math.atan2(dy, Math.max(horiz, 1.0E-6D)));
+
+        return new LookAngles(yaw, pitch);
+    }
+
+    private static boolean usesVanillaNeckLimit(float yawBlend, float headYawBlend, float bodyYawBlend)
+    {
+        return yawBlend >= 0.999F && headYawBlend >= 0.999F && bodyYawBlend >= 0.999F;
+    }
+
+    private static float limitBodyYaw(float currentBodyYaw, float desiredHeadYaw)
+    {
+        float unwrappedHeadYaw = unwrapAngle(currentBodyYaw, desiredHeadYaw);
+        float diff = wrapDegrees(unwrappedHeadYaw - currentBodyYaw);
+
+        if (Math.abs(diff) <= VANILLA_HEAD_BODY_LIMIT)
+        {
+            return currentBodyYaw;
+        }
+
+        return unwrappedHeadYaw - Math.signum(diff) * VANILLA_HEAD_BODY_LIMIT;
+    }
+
+    private static float wrapDegrees(float angle)
+    {
+        return (angle % 360F + 540F) % 360F - 180F;
+    }
+
+    private static float unwrapAngle(float reference, float angle)
+    {
+        return reference + wrapDegrees(angle - reference);
+    }
+
+    private record LookAngles(float yaw, float pitch) {}
 
     @Override
     protected Clip create()

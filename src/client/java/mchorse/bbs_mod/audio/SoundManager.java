@@ -10,6 +10,7 @@ import mchorse.bbs_mod.resources.Link;
 import mchorse.bbs_mod.utils.IOUtils;
 import mchorse.bbs_mod.utils.watchdog.IWatchDogListener;
 import mchorse.bbs_mod.utils.watchdog.WatchDogEvent;
+import org.lwjgl.openal.AL10;
 
 import java.io.File;
 import java.io.IOException;
@@ -28,6 +29,7 @@ public class SoundManager implements IWatchDogListener
     private AssetProvider provider;
     private Map<Link, SoundBuffer> buffers = new HashMap<>();
     private List<SoundPlayer> sounds = new ArrayList<>();
+    private boolean openalWarmed;
 
     public SoundManager(AssetProvider provider)
     {
@@ -37,6 +39,49 @@ public class SoundManager implements IWatchDogListener
     public Collection<SoundPlayer> getPlayers()
     {
         return this.sounds;
+    }
+
+    /**
+     * Absorb the one-time OpenAL driver lazy-init and optionally pre-decode
+     * audio links so the first playback doesn't freeze.
+     */
+    public void warmUp(Collection<Link> links)
+    {
+        if (!this.openalWarmed)
+        {
+            this.openalWarmed = true;
+
+            try
+            {
+                /* Generate and immediately delete a source. This forces the
+                 * OpenAL driver to complete its lazy init (~1s on some systems)
+                 * now rather than during the first playback. We do NOT play it
+                 * (avoids requiring a valid buffer) — the gen/delete alone is
+                 * enough to trigger the driver cold-path. */
+                int source = AL10.alGenSources();
+                AL10.alDeleteSources(source);
+            }
+            catch (Throwable ignored)
+            {
+            }
+        }
+
+        if (links != null)
+        {
+            for (Link link : links)
+            {
+                if (link != null && !this.buffers.containsKey(link))
+                {
+                    try
+                    {
+                        this.load(link, false);
+                    }
+                    catch (Throwable ignored)
+                    {
+                    }
+                }
+            }
+        }
     }
 
     /**

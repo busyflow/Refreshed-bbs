@@ -35,6 +35,17 @@ public class UITransformKeyframeFactory extends UIKeyframeFactory<Transform>
         this.scroll.add(this.transform);
     }
 
+    @Override
+    public void clearInteractionState()
+    {
+        super.clearInteractionState();
+
+        if (this.transform != null && this.transform.isEditing())
+        {
+            this.transform.acceptChanges();
+        }
+    }
+
     public static class UIPoseTransforms extends UIKeyframePropTransform
     {
         private UITransformKeyframeFactory editor;

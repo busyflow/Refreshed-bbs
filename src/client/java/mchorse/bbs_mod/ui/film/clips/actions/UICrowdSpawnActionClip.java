@@ -39,6 +39,7 @@ public class UICrowdSpawnActionClip extends UIActionClip<CrowdSpawnActionClip>
     private UIToggle randomTextures;
     private UIButton randomTextureFolder;
     private UITrackpad count;
+    private UITrackpad seed;
     private UITrackpad spacing;
     private UIButton formation;
     private UITrackpad boxX;
@@ -77,6 +78,8 @@ public class UICrowdSpawnActionClip extends UIActionClip<CrowdSpawnActionClip>
         this.randomTextureFolder = new UIButton(IKey.EMPTY, (b) -> this.openTextureFolderPicker());
         this.count = new UITrackpad((value) -> this.editor.editMultiple(this.clip.count, (v) -> v.set(value.intValue())));
         this.count.limit(this.clip.count).integer();
+        this.seed = new UITrackpad((value) -> this.editor.editMultiple(this.clip.seed, (v) -> v.set(value.intValue())));
+        this.seed.integer();
         this.spacing = new UITrackpad((value) -> this.editor.editMultiple(this.clip.spacing, (v) -> v.set(value.floatValue())));
         this.spacing.limit(this.clip.spacing).values(0.1D);
         this.formation = new UIButton(IKey.EMPTY, (b) -> this.openFormationMenu());
@@ -101,6 +104,7 @@ public class UICrowdSpawnActionClip extends UIActionClip<CrowdSpawnActionClip>
             this.section("Crowd",
                 this.row("Tag", this.crowdTag),
                 this.row("Count", this.count),
+                this.row("Seed", this.seed),
                 this.row("Spacing", this.spacing),
                 this.row("Formation", this.formation)
             ),
@@ -132,6 +136,7 @@ public class UICrowdSpawnActionClip extends UIActionClip<CrowdSpawnActionClip>
         this.actorForm.setForm(this.clip.actorForm.get());
         this.randomTextures.setValue(this.clip.randomTextures.get());
         this.count.setValue(this.clip.count.get());
+        this.seed.setValue(this.clip.seed.get());
         this.spacing.setValue(this.clip.spacing.get());
         this.refreshFormationLabel();
         this.boxX.setValue(this.clip.boxX.get());

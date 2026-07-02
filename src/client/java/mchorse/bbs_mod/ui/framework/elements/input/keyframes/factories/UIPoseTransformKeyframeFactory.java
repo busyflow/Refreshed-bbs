@@ -73,6 +73,17 @@ public class UIPoseTransformKeyframeFactory extends UIKeyframeFactory<PoseTransf
         this.scroll.add(UI.label(UIKeys.POSE_CONTEXT_FIX), this.fix, UI.row(this.color, this.lighting), this.transform.marginTop(4));
     }
 
+    @Override
+    public void clearInteractionState()
+    {
+        super.clearInteractionState();
+
+        if (this.transform != null && this.transform.isEditing())
+        {
+            this.transform.acceptChanges();
+        }
+    }
+
     private void toggleFix()
     {
         if (!(this.transform.getTransform() instanceof PoseTransform))

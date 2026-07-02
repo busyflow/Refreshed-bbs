@@ -6,6 +6,7 @@ import mchorse.bbs_mod.l10n.keys.IKey;
 import mchorse.bbs_mod.settings.values.base.BaseValueBasic;
 import mchorse.bbs_mod.ui.utils.icons.Icon;
 import mchorse.bbs_mod.utils.interps.Interpolation;
+import mchorse.bbs_mod.utils.interps.Interpolations;
 import mchorse.bbs_mod.utils.keyframes.Keyframe;
 import mchorse.bbs_mod.utils.keyframes.KeyframeChannel;
 import mchorse.bbs_mod.utils.keyframes.factories.IKeyframeFactory;
@@ -283,6 +284,25 @@ public class UIKeyframeSheet extends UIKeyframeElement
         }
     }
 
+    private static Keyframe findOrInsertAtTick(KeyframeChannel channel, float tick, Object value)
+    {
+        List kfs = channel.getKeyframes();
+
+        for (Object object : kfs)
+        {
+            Keyframe keyframe = (Keyframe) object;
+
+            if (Math.abs(keyframe.getTick() - tick) < 0.001F)
+            {
+                return keyframe;
+            }
+        }
+
+        int index = channel.insert(tick, value);
+
+        return index < 0 || index >= channel.getKeyframes().size() ? null : (Keyframe) channel.get(index);
+    }
+
     /** Shift sibling keyframes at each old tick by {@code diff}. Used to
      *  mirror tick-drag motion — the caller passes the primary keyframes'
      *  pre-shift ticks so we know which sibling keyframes to advance.
@@ -424,6 +444,8 @@ public class UIKeyframeSheet extends UIKeyframeElement
         {
             keyframe.setDuration(duration);
         }
+
+        this.mirrorSelectedExtrasToSiblings();
     }
 
     public void setValue(Object value, Object selectedValue, boolean dirty)
@@ -471,7 +493,65 @@ public class UIKeyframeSheet extends UIKeyframeElement
 
         for (Keyframe keyframe : this.selection.getSelected())
         {
-            keyframe.getInterpolation().copy(interpolation);
+            if ("selected_slot".equals(this.id))
+            {
+                keyframe.getInterpolation().setInterp(Interpolations.CONST);
+            }
+            else
+            {
+                keyframe.getInterpolation().copy(interpolation);
+            }
+        }
+
+        this.mirrorSelectedExtrasToSiblings();
+    }
+
+    /** Mirror keyframe metadata that lives outside the value itself:
+     *  duration, interpolation, marker color and point shape. */
+    public void mirrorSelectedExtrasToSiblings()
+    {
+        if (this.locked)
+        {
+            return;
+        }
+
+        List<KeyframeChannel> siblings = this.getSiblings();
+
+        if (siblings.isEmpty())
+        {
+            return;
+        }
+
+        IKeyframeFactory factory = this.channel.getFactory();
+
+        for (Keyframe primary : this.selection.getSelected())
+        {
+            Object value = primary.getValue();
+
+            if (value == null)
+            {
+                continue;
+            }
+
+            for (KeyframeChannel sibling : siblings)
+            {
+                if (sibling == null || sibling.getFactory() != factory)
+                {
+                    continue;
+                }
+
+                Keyframe mirrored = findOrInsertAtTick(sibling, primary.getTick(), factory.copy(value));
+
+                if (mirrored == null)
+                {
+                    continue;
+                }
+
+                mirrored.setDuration(primary.getDuration());
+                mirrored.getInterpolation().copy(primary.getInterpolation());
+                mirrored.setColor(primary.getColor() == null ? null : primary.getColor().copy());
+                mirrored.setShape(primary.getShape());
+            }
         }
     }
 

@@ -34,6 +34,7 @@ import mchorse.bbs_mod.ui.framework.elements.input.keyframes.UIKeyframeEditor;
 import mchorse.bbs_mod.ui.framework.elements.input.keyframes.UIKeyframeSheet;
 import mchorse.bbs_mod.ui.framework.elements.input.keyframes.UIKeyframes;
 import mchorse.bbs_mod.ui.framework.elements.input.keyframes.factories.UIAnchorKeyframeFactory;
+import mchorse.bbs_mod.ui.framework.elements.input.keyframes.factories.UIKeyframePropTransform;
 import mchorse.bbs_mod.ui.framework.elements.input.keyframes.factories.UIPoseKeyframeFactory;
 import mchorse.bbs_mod.ui.framework.elements.input.keyframes.factories.UIPoseTransformKeyframeFactory;
 import mchorse.bbs_mod.ui.framework.elements.input.keyframes.factories.UITransformKeyframeFactory;
@@ -141,7 +142,7 @@ public class UIReplaysEditorUtils
 
         for (UIKeyframeSheet sheet : editor.getGraph().getSheets())
         {
-            if (sheet.channel.getFactory() != keyframe.getFactory())
+            if (sheet.locked || sheet.channel.getFactory() != keyframe.getFactory())
             {
                 continue;
             }
@@ -162,7 +163,7 @@ public class UIReplaysEditorUtils
 
         for (UIKeyframeSheet sheet : editor.getGraph().getSheets())
         {
-            if (sheet.channel.getFactory() != keyframe.getFactory() || sheet.selection.getSelected().isEmpty())
+            if (sheet.locked || sheet.channel.getFactory() != keyframe.getFactory() || sheet.selection.getSelected().isEmpty())
             {
                 continue;
             }
@@ -428,6 +429,12 @@ public class UIReplaysEditorUtils
         }
 
         UIPropTransform transform = getEditableTransform(panel.replayEditor.keyframeEditor);
+
+        if (transform instanceof UIKeyframePropTransform keyframeTransform)
+        {
+            keyframeTransform.prepareForLivePlaybackGizmo();
+        }
+
         GizmoDrag drag = buildFilmGizmoDrag(
             panel,
             panel.getCamera(),
@@ -1017,6 +1024,64 @@ public class UIReplaysEditorUtils
                 limbKf.copyOverExtra((Keyframe) keyframe);
             }
         }
+    }
+
+    @SuppressWarnings("unchecked")
+    public static void limbTracksToPose(Replay replay, UIKeyframeSheet limbSheet)
+    {
+        if (replay == null || limbSheet == null)
+        {
+            return;
+        }
+
+        PerLimbService.PoseBonePath path = PerLimbService.parsePoseBonePath(limbSheet.id);
+
+        if (path == null)
+        {
+            return;
+        }
+
+        String poseKey = path.formPath().isEmpty() ? "pose" : path.formPath() + FormUtils.PATH_SEPARATOR + "pose";
+        KeyframeChannel<Pose> poseChannel = (KeyframeChannel<Pose>) replay.properties.registerChannel(poseKey, KeyframeFactories.POSE);
+        List<Keyframe<PoseTransform>> selectedKeyframes = (List<Keyframe<PoseTransform>>) (List<?>) limbSheet.selection.getSelected();
+
+        if (selectedKeyframes.isEmpty())
+        {
+            return;
+        }
+
+        for (Keyframe<PoseTransform> keyframe : selectedKeyframes)
+        {
+            PoseTransform transform = keyframe.getValue();
+
+            if (transform == null)
+            {
+                continue;
+            }
+
+            Keyframe<Pose> existing = getKeyframeAt(poseChannel, keyframe.getTick());
+            Pose pose = existing != null && existing.getValue() != null ? existing.getValue().copy() : new Pose();
+
+            pose.transforms.put(path.bone(), (PoseTransform) transform.copy());
+
+            int index = poseChannel.insert(keyframe.getTick(), pose);
+            Keyframe<Pose> poseKeyframe = poseChannel.get(index);
+
+            poseKeyframe.copyOverExtra((Keyframe) keyframe);
+        }
+    }
+
+    private static <T> Keyframe<T> getKeyframeAt(KeyframeChannel<T> channel, float tick)
+    {
+        for (Keyframe<T> keyframe : channel.getKeyframes())
+        {
+            if (keyframe.getTick() == tick)
+            {
+                return keyframe;
+            }
+        }
+
+        return null;
     }
 
     public static void clearIKTracks(Replay replay, ModelForm modelForm)
