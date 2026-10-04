@@ -96,7 +96,7 @@ public abstract class UILandingScreenMixin
     }
 
     @Inject(method = "renderBannerCaption", at = @At("HEAD"), cancellable = true)
-    private void refreshedui$noCaption(UIContext context, Area area, CallbackInfo ci)
+    private void refreshedui$noCaption(UIContext context, Area area, String artist, String nextArtist, float alpha, CallbackInfo ci)
     {
         ci.cancel();
     }
