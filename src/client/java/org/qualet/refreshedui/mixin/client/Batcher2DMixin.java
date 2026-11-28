@@ -1269,4 +1269,30 @@ public abstract class Batcher2DMixin implements IRoundedBatcher
 
         this.context.draw();
     }
+
+    @com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation(
+        method = "drawTextDirect",
+        at = @org.spongepowered.asm.mixin.injection.At(value = "INVOKE", target = "Lnet/minecraft/client/gui/DrawContext;drawText(Lnet/minecraft/client/font/TextRenderer;Ljava/lang/String;IIIZ)I")
+    )
+    private int refreshedui(DrawContext context, net.minecraft.client.font.TextRenderer textRenderer, String text, int x, int y, int color, boolean shadow, com.llamalad7.mixinextras.injector.wrapoperation.Operation<Integer> original)
+    {
+        if (org.qualet.refreshedui.RefreshedUiAddon.separateTextScale != null && org.qualet.refreshedui.RefreshedUiAddon.separateTextScale.get())
+        {
+            float scale = org.qualet.refreshedui.RefreshedUiAddon.textScale.get() / 100F;
+
+            if (Math.abs(scale - 1F) > 0.01F)
+            {
+                net.minecraft.client.util.math.MatrixStack matrices = context.getMatrices();
+                matrices.push();
+                matrices.translate(x, y, 0);
+                matrices.scale(scale, scale, 1F);
+                int res = original.call(context, textRenderer, text, 0, 0, color, shadow);
+                matrices.pop();
+
+                return res;
+            }
+        }
+
+        return original.call(context, textRenderer, text, x, y, color, shadow);
+    }
 }

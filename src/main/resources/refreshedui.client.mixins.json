@@ -43,8 +43,6 @@
         "RowStyleMixin",
         "UILandingScreenMixin",
         "UIModelBlockPanelMixin",
-        "UIModelIKFormPanelMixin",
-        "UIModelPhysicsFormPanelMixin",
         "UIFramebufferFormPanelMixin",
         "UIIconsMixin",
         "UIItemsMixin",
@@ -73,7 +71,9 @@
         "UITextareaMixin",
         "UITrackpadMixin",
         "UITransformMixin",
-        "UIValueFactoryMixin"
+        "UIValueFactoryMixin",
+        "UIKeyframeDopeSheetMixin",
+        "WaveformMixin"
     ],
     "injectors": {
         "defaultRequire": 1

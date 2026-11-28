@@ -3,6 +3,7 @@ package org.qualet.refreshedui.mixin.client;
 import mchorse.bbs_mod.settings.Settings;
 import mchorse.bbs_mod.settings.ui.UISettingsOverlayPanel;
 import mchorse.bbs_mod.settings.ui.UIValueMap;
+import mchorse.bbs_mod.settings.values.base.BaseValue;
 import mchorse.bbs_mod.settings.values.core.ValueGroup;
 import mchorse.bbs_mod.ui.framework.UIContext;
 import mchorse.bbs_mod.ui.framework.elements.UIElement;
@@ -22,15 +23,6 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 import java.util.Map;
 
-/**
- * Settings side panel inset (3.6): inset the side panel fill by 1px so it sits inside the new
- * rounded-frame border drawn by the inherited {@link UISettingsOverlayPanel} super-call.
- * box ordinal 0 = side panel fill (BBS 2.6 dropped the 1px divider box — tone separation only).
- *
- * <p>3.9 — active module button draws a black icon over the primary highlight.</p>
- * <p>3.14 — append the addon's nested "refreshed" group (header + values) at the bottom of the
- * personalization view (BBS does not auto-render nested groups).</p>
- */
 @Mixin(UISettingsOverlayPanel.class)
 public abstract class UISettingsOverlayPanelMixin
 {
@@ -62,7 +54,7 @@ public abstract class UISettingsOverlayPanelMixin
         batcher.box(x1 + 1, y1, x2, y2 - 1, color);
     }
 
-    /** Active module: adaptive contrast icon (white/black by primary brightness) over the primary highlight. */
+    /** Active module: adaptive contrast icon over the primary highlight. */
     @Inject(method = "renderBackground", at = @At("TAIL"))
     private void refreshedui$blackenActiveModule(UIContext context, CallbackInfo ci)
     {
@@ -75,46 +67,41 @@ public abstract class UISettingsOverlayPanelMixin
     }
 
     /**
-     * 3.14 — render the nested "refreshed" group at the bottom of the personalization view: a section
-     * header (divider + label) followed by the group's value rows. Only in the non-filtered view of
-     * the bbs module's personalization category.
+     * Render the sections of the dedicated "refreshed" category.
      */
     @Inject(method = "refresh", at = @At("TAIL"))
-    private void refreshedui$appendRefreshedGroup(CallbackInfo ci)
+    private void refreshedui$renderRefreshedSections(CallbackInfo ci)
     {
-        ValueGroup group = RefreshedUiAddon.refreshedGroup;
-
-        if (group == null || this.settings == null || this.category == null || !this.filter.isEmpty())
+        if (this.category == null || !"refreshed".equals(this.category.getId()) || !this.filter.isEmpty())
         {
             return;
         }
 
-        if (!"bbs".equals(this.settings.getId()) || !"personalization".equals(this.category.getId()))
+        this.options.removeAll();
+
+        for (ValueGroup subGroup : RefreshedUiAddon.refreshedSubGroups)
         {
-            return;
-        }
+            this.options.add(new UISettingsOverlayPanel.UISectionHeader((UISettingsOverlayPanel) (Object) this, subGroup));
 
-        this.options.add(new UISettingsOverlayPanel.UISectionHeader((UISettingsOverlayPanel) (Object) this, group));
-
-        for (var value : group.getAll())
-        {
-            if (!value.isVisible())
+            for (BaseValue value : subGroup.getAll())
             {
-                continue;
-            }
-
-            for (UIElement element : UIValueMap.create(value, (UIElement) (Object) this))
-            {
-                if (value == RefreshedUiAddon.animationDuration)
+                if (!value.isVisible())
                 {
-                    for (UISliderTrackpad slider : element.getChildren(UISliderTrackpad.class))
-                    {
-                        /* The slider's own value, so the label follows a drag before it is committed */
-                        slider.forcedLabel(() -> Math.round(slider.getValue()) + "%");
-                    }
+                    continue;
                 }
 
-                this.options.add(element);
+                for (UIElement element : UIValueMap.create(value, (UIElement) (Object) this))
+                {
+                    if (value == RefreshedUiAddon.animationDuration || value == RefreshedUiAddon.textScale)
+                    {
+                        for (UISliderTrackpad slider : element.getChildren(UISliderTrackpad.class))
+                        {
+                            slider.forcedLabel(() -> Math.round(slider.getValue()) + "%");
+                        }
+                    }
+
+                    this.options.add(element);
+                }
             }
         }
 

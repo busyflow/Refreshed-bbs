@@ -158,7 +158,7 @@ public abstract class UIToggleMixin
         float thumbCx = trackX + pad + SWITCH_THUMB_R + travel * this.toggleVisual;
         float thumbCy = area.my();
 
-        Colors.interpolate(this.toggleColorScratch, M3_THUMB_OFF, Colors.WHITE, this.toggleVisual, false);
+        Colors.interpolate(this.toggleColorScratch, M3_THUMB_OFF, 0xFF18191D, this.toggleVisual, false);
         int thumbBody = this.toggleColorScratch.getARGBColor();
 
         batcher.filledCircle(thumbCx, thumbCy, SWITCH_THUMB_R, thumbBody, SWITCH_THUMB_SEGMENTS);

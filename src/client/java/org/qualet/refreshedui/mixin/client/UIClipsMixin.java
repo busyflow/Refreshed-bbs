@@ -2,9 +2,12 @@ package org.qualet.refreshedui.mixin.client;
 
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
+import com.llamalad7.mixinextras.sugar.Local;
+import mchorse.bbs_mod.camera.clips.misc.AudioClip;
 import mchorse.bbs_mod.ui.film.UIClips;
 import mchorse.bbs_mod.ui.framework.elements.utils.Batcher2D;
 import mchorse.bbs_mod.ui.framework.elements.utils.UITimelineCanvas;
+import mchorse.bbs_mod.utils.clips.Clip;
 import org.qualet.refreshedui.RefreshedUiAddon;
 import org.qualet.refreshedui.client.ui.IClipHover;
 import org.spongepowered.asm.mixin.Mixin;
@@ -32,9 +35,15 @@ public abstract class UIClipsMixin extends UITimelineCanvas implements IClipHove
         method = "renderCameraWork",
         at = @At(value = "INVOKE", target = "Lmchorse/bbs_mod/ui/framework/elements/utils/Batcher2D;outline(FFFFI)V")
     )
-    private void refreshedui$noHoverFrame(Batcher2D batcher, float x1, float y1, float x2, float y2, int color, Operation<Void> original)
+    private void refreshedui$noHoverFrame(Batcher2D batcher, float x1, float y1, float x2, float y2, int color, Operation<Void> original, @Local Clip clip)
     {
-        if (RefreshedUiAddon.greyClips == null || !RefreshedUiAddon.greyClips.get())
+        boolean isGrey = RefreshedUiAddon.greyClips != null && RefreshedUiAddon.greyClips.get();
+        if (isGrey && RefreshedUiAddon.audioOnlyGreyClips != null && RefreshedUiAddon.audioOnlyGreyClips.get())
+        {
+            isGrey = (clip instanceof AudioClip);
+        }
+
+        if (!isGrey)
         {
             original.call(batcher, x1, y1, x2, y2, color);
         }

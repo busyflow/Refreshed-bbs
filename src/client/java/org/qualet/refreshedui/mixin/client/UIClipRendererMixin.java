@@ -6,6 +6,7 @@ import com.llamalad7.mixinextras.sugar.Local;
 import com.mojang.blaze3d.systems.RenderSystem;
 import mchorse.bbs_mod.BBSSettings;
 import mchorse.bbs_mod.camera.clips.ClipFactoryData;
+import mchorse.bbs_mod.camera.clips.misc.AudioClip;
 import mchorse.bbs_mod.ui.film.UIClips;
 import mchorse.bbs_mod.ui.film.clips.renderer.UIClipRenderer;
 import mchorse.bbs_mod.ui.framework.UIContext;
@@ -68,9 +69,19 @@ public abstract class UIClipRendererMixin
     private static int grey;
 
     @Unique
-    private static boolean refreshedui$greyClips()
+    private static boolean refreshedui$isGreyClip(Clip clip)
     {
-        return RefreshedUiAddon.greyClips != null && RefreshedUiAddon.greyClips.get();
+        if (RefreshedUiAddon.greyClips == null || !RefreshedUiAddon.greyClips.get())
+        {
+            return false;
+        }
+
+        if (RefreshedUiAddon.audioOnlyGreyClips != null && RefreshedUiAddon.audioOnlyGreyClips.get())
+        {
+            return clip instanceof AudioClip;
+        }
+
+        return true;
     }
 
     /** Derived from the base surface so a tinted secondary colour tints the clips too; rebuilt only when it moves. */
@@ -109,18 +120,18 @@ public abstract class UIClipRendererMixin
         at = @At(value = "INVOKE", target = "Lmchorse/bbs_mod/ui/film/clips/renderer/UIClipRenderer;renderBackground(Lmchorse/bbs_mod/ui/framework/UIContext;ILmchorse/bbs_mod/utils/clips/Clip;Lmchorse/bbs_mod/ui/utils/Area;ZZ)V"),
         index = 1
     )
-    private int refreshedui$greyFill(int color, @Local(argsOnly = true) UIContext context, @Local(argsOnly = true) UIClips clips, @Local(argsOnly = true) Area area, @Local(argsOnly = true, ordinal = 0) boolean selected)
+    private int refreshedui$greyFill(int color, @Local(argsOnly = true) UIContext context, @Local(argsOnly = true) UIClips clips, @Local(argsOnly = true) Area area, @Local(argsOnly = true, ordinal = 0) boolean selected, @Local(argsOnly = true) Clip clip)
     {
-        return refreshedui$greyClips() && !selected ? refreshedui$fill(context, clips, area) : color;
+        return refreshedui$isGreyClip(clip) && !selected ? refreshedui$fill(context, clips, area) : color;
     }
 
     @WrapOperation(
         method = "renderClip",
         at = @At(value = "INVOKE", target = "Lmchorse/bbs_mod/ui/framework/elements/utils/Batcher2D;iconArea(Lmchorse/bbs_mod/ui/utils/icons/Icon;IFFFF)V")
     )
-    private void refreshedui$greyDisabled(Batcher2D batcher, Icon icon, int color, float x, float y, float w, float h, Operation<Void> original, @Local(argsOnly = true) UIContext context, @Local(argsOnly = true) UIClips clips, @Local(argsOnly = true) Area area, @Local(argsOnly = true, ordinal = 0) boolean selected)
+    private void refreshedui$greyDisabled(Batcher2D batcher, Icon icon, int color, float x, float y, float w, float h, Operation<Void> original, @Local(argsOnly = true) UIContext context, @Local(argsOnly = true) UIClips clips, @Local(argsOnly = true) Area area, @Local(argsOnly = true, ordinal = 0) boolean selected, @Local(argsOnly = true) Clip clip)
     {
-        if (!refreshedui$greyClips())
+        if (!refreshedui$isGreyClip(clip))
         {
             original.call(batcher, icon, color, x, y, w, h);
 
@@ -135,9 +146,9 @@ public abstract class UIClipRendererMixin
         method = "renderBackground",
         at = @At(value = "INVOKE", target = "Lmchorse/bbs_mod/ui/framework/elements/utils/Batcher2D;box(FFFFI)V")
     )
-    private void refreshedui$roundedFill(Batcher2D batcher, float x1, float y1, float x2, float y2, int color, Operation<Void> original)
+    private void refreshedui$roundedFill(Batcher2D batcher, float x1, float y1, float x2, float y2, int color, Operation<Void> original, @Local(argsOnly = true) Clip clip)
     {
-        if (refreshedui$greyClips())
+        if (refreshedui$isGreyClip(clip))
         {
             ((IRoundedBatcher) batcher).roundedBox(x1, y1, x2 - x1, y2 - y1, UICornerRadii.clips(), color);
         }
@@ -154,7 +165,7 @@ public abstract class UIClipRendererMixin
     )
     private void refreshedui$typeOutline(Batcher2D batcher, float x1, float y1, float x2, float y2, int color, Operation<Void> original, @Local(argsOnly = true) Clip clip, @Local ClipFactoryData data, @Local(argsOnly = true, ordinal = 0) boolean selected)
     {
-        if (!refreshedui$greyClips())
+        if (!refreshedui$isGreyClip(clip))
         {
             original.call(batcher, x1, y1, x2, y2, color);
 
@@ -177,11 +188,11 @@ public abstract class UIClipRendererMixin
         method = "renderClip",
         at = @At(value = "INVOKE", target = "Lmchorse/bbs_mod/ui/film/clips/renderer/UIClipRenderer;renderEnvelope(Lmchorse/bbs_mod/ui/framework/UIContext;Lmchorse/bbs_mod/utils/clips/Envelope;IIIII)V")
     )
-    private void refreshedui$typeEnvelope(UIClipRenderer<?> renderer, UIContext context, Envelope envelope, int duration, int x1, int y1, int x2, int y2, Operation<Void> original, @Local ClipFactoryData data, @Local(argsOnly = true, ordinal = 0) boolean selected)
+    private void refreshedui$typeEnvelope(UIClipRenderer<?> renderer, UIContext context, Envelope envelope, int duration, int x1, int y1, int x2, int y2, Operation<Void> original, @Local ClipFactoryData data, @Local(argsOnly = true, ordinal = 0) boolean selected, @Local(argsOnly = true) Clip clip)
     {
-        envelopeColor = refreshedui$greyClips() && !selected ? Colors.A50 | (data.color & Colors.RGB) : 0;
+        envelopeColor = refreshedui$isGreyClip(clip) && !selected ? Colors.A50 | (data.color & Colors.RGB) : 0;
 
-        if (refreshedui$greyClips())
+        if (refreshedui$isGreyClip(clip))
         {
             RenderSystem.enableBlend();
             RenderSystem.setShader(GameRenderer::getPositionColorProgram);

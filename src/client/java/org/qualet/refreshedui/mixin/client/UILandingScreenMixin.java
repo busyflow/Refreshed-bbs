@@ -87,7 +87,7 @@ public abstract class UILandingScreenMixin
      * top, which moves the artwork DOWN inside the slot. 0 = top edge of the image, 1 = bottom edge.
      */
     @Unique
-    private static final float refreshedui$BANNER_CROP_ANCHOR = 0F;
+    private static final float refreshedui$BANNER_CROP_ANCHOR = 0.5F;
 
     @ModifyConstant(method = "renderBannerImage", constant = @Constant(floatValue = 0.5F, ordinal = 0))
     private float refreshedui$bannerCropAnchor(float original)
