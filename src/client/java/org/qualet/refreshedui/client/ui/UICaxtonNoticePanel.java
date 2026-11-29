@@ -77,7 +77,6 @@ public class UICaxtonNoticePanel extends UIOverlayPanel
         return false;
     }
 
-    @Override
     public int getPreferredWidth()
     {
         return WIDTH;

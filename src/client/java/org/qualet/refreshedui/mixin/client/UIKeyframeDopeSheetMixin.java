@@ -90,6 +90,15 @@ public abstract class UIKeyframeDopeSheetMixin
     private final Set<Integer> refreshedui$lastOfSectionRows = new HashSet<>();
 
     @Unique
+    private float[] refreshedui$dotX = new float[64];
+    @Unique
+    private float[] refreshedui$dotY = new float[64];
+    @Unique
+    private int[] refreshedui$dotColor = new int[64];
+    @Unique
+    private int refreshedui$dotCount;
+
+    @Unique
     private void refreshedui$refreshRowCache()
     {
         this.refreshedui$rowSections.clear();
@@ -143,6 +152,7 @@ public abstract class UIKeyframeDopeSheetMixin
     private void refreshedui$onRenderLabelsHead(UIContext context, CallbackInfo ci)
     {
         this.refreshedui$refreshRowCache();
+        this.refreshedui$dotCount = 0;
     }
 
     @Unique
@@ -281,27 +291,32 @@ public abstract class UIKeyframeDopeSheetMixin
                 int topY = (isHeader && this.folds != null && !this.folds.isExpanded(section.id())) ? y + 1 : y;
                 int botY = isLast ? y + height - 1 : y + height;
 
-                // Dark neutral base removes milky grey alternating stripes so section colors stay rich and saturated
-                context.batcher.box(x, y, x + width, y + height, 0xff101115);
-
                 if (label)
                 {
+                    IRoundedBatcher rb = (IRoundedBatcher) context.batcher;
                     int wash = Colors.setA(secColor, isHeader ? 0.22F : 0.13F);
                     int rowH = botY - topY;
                     int rad = Math.min(3, rowH / 2);
 
+                    // Emit base, rounded wash, and boundary line in the SAME roundedRectMask batch (1 draw call for all 40+ rows!)
+                    rb.roundedSolidBox(x, y, width, height, 0xff101115);
                     RoundedAreas.roundedBox(context.batcher, x + 1, topY, Math.max(0, width - 1), rowH, rad, wash);
+
+                    if (isLast)
+                    {
+                        rb.roundedSolidBox(x, y + height - 1, width, 1, 0xff0a0a0d);
+                    }
                 }
                 else
                 {
-                    // Seamless color wash within the dropdown on the timeline
+                    // Dark neutral base + seamless color wash in SOLID batch
+                    context.batcher.box(x, y, x + width, y + height, 0xff101115);
                     context.batcher.box(x, topY, x + width, botY, Colors.setA(secColor, isHeader ? 0.20F : 0.12F));
-                }
 
-                // Thin division line ONLY at the boundary between different dropdowns
-                if (isLast)
-                {
-                    context.batcher.box(x, y + height - 1, x + width, y + height, 0xff0a0a0d);
+                    if (isLast)
+                    {
+                        context.batcher.box(x, y + height - 1, x + width, y + height, 0xff0a0a0d);
+                    }
                 }
             }
         }
@@ -317,6 +332,24 @@ public abstract class UIKeyframeDopeSheetMixin
         Area area = this.keyframes.area;
         int dopeY = this.getDopeSheetY();
         int height = (int) this.getTrackHeight();
+
+        context.batcher.clipBox(area.x, area.y, area.x + this.keyframes.getLabelWidth(), area.ey(), context);
+
+        // Draw all queued track color dots in ONE roundedRectMask batch alongside section bars (zero text/mask interleaving!)
+        if (this.refreshedui$dotCount > 0)
+        {
+            IRoundedBatcher rb = (IRoundedBatcher) context.batcher;
+
+            for (int i = 0; i < this.refreshedui$dotCount; i++)
+            {
+                float dcx = this.refreshedui$dotX[i];
+                float dcy = this.refreshedui$dotY[i];
+
+                rb.roundedBox(dcx - 2.5F, dcy - 2.5F, 5F, 5F, 2.5F, this.refreshedui$dotColor[i]);
+            }
+
+            this.refreshedui$dotCount = 0;
+        }
 
         for (Map.Entry<UIKeyframeSheet.Section, Integer> entry : this.sectionYCache.entrySet())
         {
@@ -369,6 +402,8 @@ public abstract class UIKeyframeDopeSheetMixin
                 RoundedAreas.roundedBox(context.batcher, area.x + 1, sy + 2, 3, height - 4, 1.5F, Colors.A100 | secColor);
             }
         }
+
+        context.batcher.unclip(context);
     }
 
     /**
@@ -479,8 +514,20 @@ public abstract class UIKeyframeDopeSheetMixin
         {
             float my = rowY + this.getTrackHeight(sheet) / 2F;
             float dotCenterX = shiftedX - 7F;
+            int idx = this.refreshedui$dotCount;
 
-            ((IRoundedBatcher) batcher).roundedBox(dotCenterX - 2.5F, my - 2.5F, 5F, 5F, 2.5F, Colors.A100 | sheet.color);
+            if (idx >= this.refreshedui$dotX.length)
+            {
+                int nextLen = this.refreshedui$dotX.length * 2;
+                this.refreshedui$dotX = java.util.Arrays.copyOf(this.refreshedui$dotX, nextLen);
+                this.refreshedui$dotY = java.util.Arrays.copyOf(this.refreshedui$dotY, nextLen);
+                this.refreshedui$dotColor = java.util.Arrays.copyOf(this.refreshedui$dotColor, nextLen);
+            }
+
+            this.refreshedui$dotX[idx] = dotCenterX;
+            this.refreshedui$dotY[idx] = my;
+            this.refreshedui$dotColor[idx] = Colors.A100 | sheet.color;
+            this.refreshedui$dotCount = idx + 1;
         }
 
         original.call(batcher, title, shiftedX, y, color);

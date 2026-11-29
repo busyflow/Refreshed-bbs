@@ -17,6 +17,9 @@ public interface IRoundedBatcher
     /** Filled rounded rectangle (single flat color). Falls back to a plain box below a usable radius. */
     void roundedBox(float x, float y, float w, float h, float radius, int color);
 
+    /** Solid flat rectangle emitted in the same rounded-rect mask batch (UV 1,1) to prevent batch splits. */
+    void roundedSolidBox(float x, float y, float w, float h, int color);
+
     /** Rounded border with a rounded inset fill, both in one batch. {@code inset} is the border thickness. */
     void roundedFrame(float x, float y, float w, float h, float radius, float inset, int borderColor, int fillColor);
 
