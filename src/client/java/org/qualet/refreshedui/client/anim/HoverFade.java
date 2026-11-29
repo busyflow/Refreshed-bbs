@@ -102,6 +102,11 @@ public final class HoverFade
             return hover ? 1F : 0F;
         }
 
+        if (!hover && states.isEmpty())
+        {
+            return 0F;
+        }
+
         long now = Tween.now();
 
         probe.set(owner, key, rect);

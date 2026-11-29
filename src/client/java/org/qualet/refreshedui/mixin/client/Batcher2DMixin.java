@@ -64,6 +64,9 @@ public abstract class Batcher2DMixin implements IRoundedBatcher
     public abstract BufferBuilder beginTexturedBatch(int textureId, net.minecraft.client.gl.ShaderProgram program);
 
     @Shadow
+    public abstract BufferBuilder beginTexturedBatch(int textureId, net.minecraft.client.gl.ShaderProgram program, boolean solidWhiteCornerUv);
+
+    @Shadow
     public abstract void flushBatch();
 
     @Unique
@@ -121,19 +124,27 @@ public abstract class Batcher2DMixin implements IRoundedBatcher
 
             cached = buildRoundedRectMask(ROUNDED_RECT_MASK_SIZE);
             roundedRectMask = cached;
+            Batcher2D.setUnifiedSolidTexture(cached);
 
             return cached;
         }
     }
 
     @Unique
-    private static Texture roundedRectMaskInverted;
+    private static volatile Texture roundedRectMaskInverted;
 
     /* Separate texture instead of an inverted blend func: vanilla core shaders declare their own blend
      * state and re-apply it on bind, so a manual blendFunc before drawing does not survive. */
     @Unique
     private Texture getRoundedRectMaskInverted()
     {
+        Texture fast = roundedRectMaskInverted;
+
+        if (fast != null && fast.isValid())
+        {
+            return fast;
+        }
+
         synchronized (Batcher2D.class)
         {
             Texture cached = roundedRectMaskInverted;
@@ -362,7 +373,7 @@ public abstract class Batcher2DMixin implements IRoundedBatcher
         }
 
         Texture mask = this.getRoundedRectMask();
-        BufferBuilder batched = this.beginTexturedBatch(mask.id, GameRenderer.getPositionTexColorProgram());
+        BufferBuilder batched = this.beginTexturedBatch(mask.id, GameRenderer.getPositionTexColorProgram(), true);
 
         if (batched != null)
         {
@@ -395,7 +406,7 @@ public abstract class Batcher2DMixin implements IRoundedBatcher
 
         Texture mask = this.getRoundedRectMask();
         Matrix4f matrix4f = this.context.getMatrices().peek().getPositionMatrix();
-        BufferBuilder batched = this.beginTexturedBatch(mask.id, GameRenderer.getPositionTexColorProgram());
+        BufferBuilder batched = this.beginTexturedBatch(mask.id, GameRenderer.getPositionTexColorProgram(), true);
 
         if (batched != null)
         {
@@ -468,7 +479,7 @@ public abstract class Batcher2DMixin implements IRoundedBatcher
 
         Texture mask = this.getRoundedRectMask();
         Matrix4f matrix4f = this.context.getMatrices().peek().getPositionMatrix();
-        BufferBuilder batched = this.beginTexturedBatch(mask.id, GameRenderer.getPositionTexColorProgram());
+        BufferBuilder batched = this.beginTexturedBatch(mask.id, GameRenderer.getPositionTexColorProgram(), true);
         BufferBuilder builder = batched != null ? batched : this.refreshedui$beginMaskImmediate(mask);
 
         /* Same cells/UVs as emitRoundedSliceMask, each cropped to the band. */
@@ -526,7 +537,7 @@ public abstract class Batcher2DMixin implements IRoundedBatcher
         float innerR = clampRoundedRectRadius(innerW, innerH, Math.max(ROUNDED_RECT_MIN_RADIUS, outerR - inset));
         Texture mask = this.getRoundedRectMask();
         Matrix4f matrix4f = this.context.getMatrices().peek().getPositionMatrix();
-        BufferBuilder batched = this.beginTexturedBatch(mask.id, GameRenderer.getPositionTexColorProgram());
+        BufferBuilder batched = this.beginTexturedBatch(mask.id, GameRenderer.getPositionTexColorProgram(), true);
         BufferBuilder builder = batched != null ? batched : this.refreshedui$beginMaskImmediate(mask);
 
         emitRoundedSliceMask(builder, matrix4f, x, y, w, h, outerR, borderColor);
@@ -662,7 +673,7 @@ public abstract class Batcher2DMixin implements IRoundedBatcher
 
         Texture mask = this.getRoundedRingMask(r);
         Matrix4f matrix4f = this.context.getMatrices().peek().getPositionMatrix();
-        BufferBuilder batched = this.beginTexturedBatch(mask.id, GameRenderer.getPositionTexColorProgram());
+        BufferBuilder batched = this.beginTexturedBatch(mask.id, GameRenderer.getPositionTexColorProgram(), true);
         BufferBuilder builder = batched != null ? batched : this.refreshedui$beginMaskImmediate(mask);
 
         emitMaskQuad(builder, matrix4f, x0, y0, xa, ya, 0F, 0F, 1F, 0F, 1F, 1F, 0F, 1F, color); /* TL */
@@ -706,7 +717,7 @@ public abstract class Batcher2DMixin implements IRoundedBatcher
         float innerR = clampRoundedRectRadius(w - 2F, h - 2F, Math.max(ROUNDED_RECT_MIN_RADIUS, outerR - 1F));
         Texture mask = this.getRoundedRectMaskInverted();
         Matrix4f matrix4f = this.context.getMatrices().peek().getPositionMatrix();
-        BufferBuilder batched = this.beginTexturedBatch(mask.id, GameRenderer.getPositionTexColorProgram());
+        BufferBuilder batched = this.beginTexturedBatch(mask.id, GameRenderer.getPositionTexColorProgram(), false);
         BufferBuilder builder = batched != null ? batched : this.refreshedui$beginMaskImmediate(mask);
 
         emitRoundedSliceMask(builder, matrix4f, x + 1F, y + 1F, w - 2F, h - 2F, innerR, Colors.A100 | borderColor);
@@ -740,7 +751,7 @@ public abstract class Batcher2DMixin implements IRoundedBatcher
 
         Texture mask = this.getRoundedRectMaskInverted();
         Matrix4f matrix4f = this.context.getMatrices().peek().getPositionMatrix();
-        BufferBuilder batched = this.beginTexturedBatch(mask.id, GameRenderer.getPositionTexColorProgram());
+        BufferBuilder batched = this.beginTexturedBatch(mask.id, GameRenderer.getPositionTexColorProgram(), false);
         BufferBuilder builder = batched != null ? batched : this.refreshedui$beginMaskImmediate(mask);
 
         emitRoundedSliceMask(builder, matrix4f, x, y, w, h, r, Colors.A100 | outsideColor);
@@ -781,7 +792,7 @@ public abstract class Batcher2DMixin implements IRoundedBatcher
 
         Texture mask = this.getRoundedRectMask();
         Matrix4f matrix4f = this.context.getMatrices().peek().getPositionMatrix();
-        BufferBuilder batched = this.beginTexturedBatch(mask.id, GameRenderer.getPositionTexColorProgram());
+        BufferBuilder batched = this.beginTexturedBatch(mask.id, GameRenderer.getPositionTexColorProgram(), true);
         BufferBuilder builder = batched != null ? batched : this.refreshedui$beginMaskImmediate(mask);
 
         emitRoundedSliceMaskSides(builder, matrix4f, x, y, w, h, r, color, roundLeft, roundRight);
@@ -823,7 +834,7 @@ public abstract class Batcher2DMixin implements IRoundedBatcher
 
         Texture mask = this.getRoundedRectMask();
         Matrix4f matrix4f = this.context.getMatrices().peek().getPositionMatrix();
-        BufferBuilder batched = this.beginTexturedBatch(mask.id, GameRenderer.getPositionTexColorProgram());
+        BufferBuilder batched = this.beginTexturedBatch(mask.id, GameRenderer.getPositionTexColorProgram(), true);
         BufferBuilder builder = batched != null ? batched : this.refreshedui$beginMaskImmediate(mask);
 
         emitRoundedSliceMaskCorners(builder, matrix4f, x, y, w, h, r, color, roundTopLeft, roundTopRight, roundBottomRight, roundBottomLeft);
@@ -940,7 +951,7 @@ public abstract class Batcher2DMixin implements IRoundedBatcher
 
         Texture mask = this.getRoundedRectMask();
         Matrix4f matrix4f = this.context.getMatrices().peek().getPositionMatrix();
-        BufferBuilder batched = this.beginTexturedBatch(mask.id, GameRenderer.getPositionTexColorProgram());
+        BufferBuilder batched = this.beginTexturedBatch(mask.id, GameRenderer.getPositionTexColorProgram(), true);
         BufferBuilder builder = batched != null ? batched : this.refreshedui$beginMaskImmediate(mask);
 
         emitRoundedSliceMaskGradH(builder, matrix4f, x, y, w, h, r, x, w, cr, cg, cb, endAlpha);
@@ -1279,7 +1290,7 @@ public abstract class Batcher2DMixin implements IRoundedBatcher
         float x1 = cx + radius;
         float y1 = cy + radius;
 
-        BufferBuilder batched = this.beginTexturedBatch(mask.id, GameRenderer.getPositionTexColorProgram());
+        BufferBuilder batched = this.beginTexturedBatch(mask.id, GameRenderer.getPositionTexColorProgram(), true);
         BufferBuilder builder = batched != null ? batched : this.refreshedui$beginMaskImmediate(mask);
 
         builder.vertex(matrix4f, x0, y1, 0F).texture(0F, 1F).color(color).next();

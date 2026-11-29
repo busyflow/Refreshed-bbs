@@ -90,6 +90,27 @@ public abstract class UIKeyframeDopeSheetMixin
     private final Set<Integer> refreshedui$lastOfSectionRows = new HashSet<>();
 
     @Unique
+    private final List<Integer> refreshedui$sortedY = new ArrayList<>(64);
+
+    @Unique
+    private final Map<String, Integer> refreshedui$sectionBottomY = new HashMap<>();
+
+    @Unique
+    private static final Map<UIKeyframeSheet.Section, Integer> refreshedui$themeColorCache = new java.util.IdentityHashMap<>();
+
+    @Unique
+    private long refreshedui$lastCacheFrame = Long.MIN_VALUE;
+
+    @Unique
+    private int refreshedui$lastCacheDopeY = Integer.MIN_VALUE;
+
+    @Unique
+    private int refreshedui$lastCacheSectionCount = -1;
+
+    @Unique
+    private int refreshedui$lastCacheSheetCount = -1;
+
+    @Unique
     private float[] refreshedui$dotX = new float[64];
     @Unique
     private float[] refreshedui$dotY = new float[64];
@@ -101,38 +122,85 @@ public abstract class UIKeyframeDopeSheetMixin
     @Unique
     private void refreshedui$refreshRowCache()
     {
+        long frame = mchorse.bbs_mod.forms.renderers.utils.RenderFrame.getFrame();
+        int dopeY = this.getDopeSheetY();
+        int secCount = this.sectionYCache.size();
+        int sheetCount = this.sheets.size();
+
+        if (frame == this.refreshedui$lastCacheFrame
+            && dopeY == this.refreshedui$lastCacheDopeY
+            && secCount == this.refreshedui$lastCacheSectionCount
+            && sheetCount == this.refreshedui$lastCacheSheetCount)
+        {
+            return;
+        }
+
+        this.refreshedui$lastCacheFrame = frame;
+        this.refreshedui$lastCacheDopeY = dopeY;
+        this.refreshedui$lastCacheSectionCount = secCount;
+        this.refreshedui$lastCacheSheetCount = sheetCount;
+
         this.refreshedui$rowSections.clear();
         this.refreshedui$headerRows.clear();
         this.refreshedui$lastOfSectionRows.clear();
+        this.refreshedui$sectionBottomY.clear();
+        this.refreshedui$sortedY.clear();
 
-        int dopeY = this.getDopeSheetY();
+        int trackH = (int) this.getTrackHeight();
 
         for (Map.Entry<UIKeyframeSheet.Section, Integer> entry : this.sectionYCache.entrySet())
         {
             int y = dopeY + entry.getValue();
-            this.refreshedui$rowSections.put(y, entry.getKey());
+            UIKeyframeSheet.Section sec = entry.getKey();
+            this.refreshedui$rowSections.put(y, sec);
             this.refreshedui$headerRows.add(y);
+
+            UIKeyframeSheet.Section rootSec = refreshedui$getRootGroupSection(sec);
+            if (rootSec != null)
+            {
+                int bottom = y + trackH;
+                String rootId = rootSec.id();
+                Integer curBottom = this.refreshedui$sectionBottomY.get(rootId);
+                if (curBottom == null || bottom > curBottom)
+                {
+                    this.refreshedui$sectionBottomY.put(rootId, bottom);
+                }
+            }
         }
 
-        for (UIKeyframeSheet sheet : this.sheets)
+        for (int i = 0; i < sheetCount; i++)
         {
+            UIKeyframeSheet sheet = this.sheets.get(i);
+
             if (this.isVisible(sheet) && sheet.section != null)
             {
                 int y = this.getDopeSheetY(sheet);
                 this.refreshedui$rowSections.put(y, sheet.section);
+
+                UIKeyframeSheet.Section rootSec = refreshedui$getRootGroupSection(sheet.section);
+                if (rootSec != null)
+                {
+                    int bottom = y + this.getTrackHeight(sheet);
+                    String rootId = rootSec.id();
+                    Integer curBottom = this.refreshedui$sectionBottomY.get(rootId);
+                    if (curBottom == null || bottom > curBottom)
+                    {
+                        this.refreshedui$sectionBottomY.put(rootId, bottom);
+                    }
+                }
             }
         }
 
-        // Determine boundaries between different dropdowns
-        List<Integer> sortedY = new ArrayList<>(this.refreshedui$rowSections.keySet());
-        Collections.sort(sortedY);
+        // Determine boundaries between different dropdowns (reusing sortedY list)
+        this.refreshedui$sortedY.addAll(this.refreshedui$rowSections.keySet());
+        Collections.sort(this.refreshedui$sortedY);
 
-        for (int i = 0; i < sortedY.size(); i++)
+        for (int i = 0, n = this.refreshedui$sortedY.size(); i < n; i++)
         {
-            int y = sortedY.get(i);
+            int y = this.refreshedui$sortedY.get(i);
             UIKeyframeSheet.Section cur = refreshedui$getRootGroupSection(this.refreshedui$rowSections.get(y));
-            UIKeyframeSheet.Section next = (i + 1 < sortedY.size())
-                ? refreshedui$getRootGroupSection(this.refreshedui$rowSections.get(sortedY.get(i + 1)))
+            UIKeyframeSheet.Section next = (i + 1 < n)
+                ? refreshedui$getRootGroupSection(this.refreshedui$rowSections.get(this.refreshedui$sortedY.get(i + 1)))
                 : null;
 
             if (cur != null && (next == null || !cur.id().equals(next.id())))
@@ -191,48 +259,65 @@ public abstract class UIKeyframeDopeSheetMixin
             return 0;
         }
 
+        Integer cached = refreshedui$themeColorCache.get(section);
+        if (cached != null)
+        {
+            return cached;
+        }
+
         String id = section.id() != null ? section.id().toLowerCase() : "";
         String title = section.title() != null && section.title().get() != null ? section.title().get().toLowerCase() : "";
+        int result;
 
         if (id.contains("pose") || title.contains("pose"))
         {
-            return 0xd92638; // Rich Crimson Red
+            result = 0xd92638; // Rich Crimson Red
         }
         else if (id.contains("transform") || title.contains("transform"))
         {
-            return 0x22a855; // Rich Emerald Green
+            result = 0x22a855; // Rich Emerald Green
         }
         else if (id.contains("look") || id.contains("appearance") || id.contains("material")
             || title.contains("appearance") || title.contains("look"))
         {
-            return 0xd97706; // Warm Orange / Amber
+            result = 0xd97706; // Warm Orange / Amber
         }
         else if (id.contains("hotbar") || title.contains("hotbar"))
         {
-            return 0xeab308; // Rich Golden Yellow
+            result = 0xeab308; // Rich Golden Yellow
         }
         else if (id.contains("states") || title.contains("states") || id.contains("velocity"))
         {
-            return 0x2563eb; // Rich Cobalt Blue
+            result = 0x2563eb; // Rich Cobalt Blue
         }
         else if (id.contains("equipment") || title.contains("equipment"))
         {
-            return 0x06b6d4; // Rich Cyan / Teal
+            result = 0x06b6d4; // Rich Cyan / Teal
         }
         else if (id.contains("variables") || title.contains("variables"))
         {
-            return 0x8b5cf6; // Purple
+            result = 0x8b5cf6; // Purple
         }
         else if (id.contains("controls") || title.contains("controls"))
         {
-            return 0xa855f7; // Purple
+            result = 0xa855f7; // Purple
         }
         else if (id.contains("rig") || title.contains("rig"))
         {
-            return 0xfb7185; // Rose
+            result = 0xfb7185; // Rose
+        }
+        else
+        {
+            result = section.color() != 0 ? section.color() : 0x888888;
         }
 
-        return section.color() != 0 ? section.color() : 0x888888;
+        if (refreshedui$themeColorCache.size() > 256)
+        {
+            refreshedui$themeColorCache.clear();
+        }
+
+        refreshedui$themeColorCache.put(section, result);
+        return result;
     }
 
     @Unique
@@ -270,10 +355,10 @@ public abstract class UIKeyframeDopeSheetMixin
 
     /**
      * Tint rows within a section across BOTH the label column and the dope sheet timeline.
-     * Rows inside the SAME dropdown have NO dividers between them.
-     * Thin dark division line is placed ONLY between different dropdowns/sections.
+     * Intercepts at HEAD and cancels the stock surface box when tinted (eliminating 50% overdraw
+     * and keeping all rows inside the single unified mask+solid batch).
      */
-    @Inject(method = "renderRowBackground", at = @At("TAIL"))
+    @Inject(method = "renderRowBackground", at = @At("HEAD"), cancellable = true)
     private void refreshedui$tintRowBackground(UIContext context, int x, int y, int width, int height, boolean label, CallbackInfo ci)
     {
         UIKeyframeSheet.Section section = this.refreshedui$rowSections.get(y);
@@ -309,7 +394,7 @@ public abstract class UIKeyframeDopeSheetMixin
                 }
                 else
                 {
-                    // Dark neutral base + seamless color wash in SOLID batch
+                    // Dark neutral base + seamless color wash in unified batch
                     context.batcher.box(x, y, x + width, y + height, 0xff101115);
                     context.batcher.box(x, topY, x + width, botY, Colors.setA(secColor, isHeader ? 0.20F : 0.12F));
 
@@ -318,6 +403,8 @@ public abstract class UIKeyframeDopeSheetMixin
                         context.batcher.box(x, y + height - 1, x + width, y + height, 0xff0a0a0d);
                     }
                 }
+
+                ci.cancel();
             }
         }
     }
@@ -374,16 +461,8 @@ public abstract class UIKeyframeDopeSheetMixin
 
             if (expanded)
             {
-                int bottomY = sy + height;
-
-                for (UIKeyframeSheet s : this.sheets)
-                {
-                    if (this.isVisible(s) && refreshedui$isSectionOrDescendant(s.section, section))
-                    {
-                        bottomY = Math.max(bottomY, this.getDopeSheetY(s) + this.getTrackHeight(s));
-                    }
-                }
-
+                Integer cachedBottom = this.refreshedui$sectionBottomY.get(rootSec.id());
+                int bottomY = cachedBottom != null ? Math.max(sy + height, cachedBottom) : sy + height;
                 int blockH = bottomY - sy;
 
                 if (blockH > height)
